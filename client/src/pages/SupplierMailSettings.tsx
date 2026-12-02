@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
+import StoreMailAccounts, { type StoreAccount } from "@/components/mail/StoreMailAccounts";
 import {
   Bold,
   FileSpreadsheet,
@@ -54,6 +55,7 @@ interface SettingsResponse {
     blBody: string | null;
     signatureHtml: string | null;
   };
+  stores: StoreAccount[];
   defaults: Record<DocumentType, Template>;
   placeholders: Placeholder[];
 }
@@ -330,11 +332,11 @@ export default function SupplierMailSettings() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Server className="w-5 h-5 text-blue-600" />
-            Compte d'envoi
+            Compte d'envoi général
           </CardTitle>
           <CardDescription>
-            Serveur utilisé pour les demandes de facture et de BL envoyées depuis le rapprochement.
-            Un magasin dont l'envoi SMTP est activé sur sa fiche garde son propre compte.
+            Compte utilisé par les magasins qui n'ont pas leur propre compte (section suivante), pour les demandes
+            de facture et de BL comme pour l'inventaire du distributeur.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -382,6 +384,17 @@ export default function SupplierMailSettings() {
           </fieldset>
         </CardContent>
       </Card>
+
+      <StoreMailAccounts
+        stores={data.stores ?? []}
+        general={{
+          enabled: data.settings.smtpEnabled,
+          host: data.settings.smtpHost ?? "",
+          port: data.settings.smtpPort ? String(data.settings.smtpPort) : "",
+          secure: data.settings.smtpSecure,
+          senderEmail: data.settings.smtpSenderEmail ?? "",
+        }}
+      />
 
       {/* Modèles */}
       <Card>
