@@ -16,6 +16,14 @@ export interface SupplierMailDelivery {
     contact?: string | null;
   } | null;
   group?: { name?: string | null } | null;
+  /** Document demandé : facture PDF, BL Excel, ou l'un des deux (défaut) */
+  documentType?: "invoice" | "bl" | null;
+}
+
+function requestedItems(delivery: SupplierMailDelivery): string[] {
+  if (delivery.documentType === "invoice") return ["la facture au format PDF"];
+  if (delivery.documentType === "bl") return ["le bon de livraison au format Excel"];
+  return ["la facture au format PDF, ou", "le bon de livraison au format Excel"];
 }
 
 /** Coordonnées du magasin reprises dans la signature. */
@@ -53,8 +61,14 @@ export function buildSupplierMailSubject(delivery: SupplierMailDelivery): string
       ? `Livraison du ${formattedDate}`
       : "Livraison";
 
+  const prefix =
+    delivery.documentType === "invoice"
+      ? "Demande de facture (PDF)"
+      : delivery.documentType === "bl"
+        ? "Demande de BL (Excel)"
+        : "Demande de facture (PDF) ou BL (Excel)";
   const parts = [
-    "Demande de facture (PDF) ou BL (Excel)",
+    prefix,
     delivery.blNumber && formattedDate ? `${reference} du ${formattedDate}` : reference,
   ];
 
@@ -109,8 +123,7 @@ export function buildSupplierMailText(
     "",
     "Dans le cadre du rapprochement de nos bons de livraison et de vos factures, nous vous remercions de bien vouloir nous transmettre :",
     "",
-    "- la facture au format PDF, ou",
-    "- le bon de livraison au format Excel",
+    ...requestedItems(delivery).map(item => `- ${item}`),
     "",
     "Livraison concernée :",
     ...details,
@@ -168,8 +181,7 @@ export function buildSupplierMailHtml(
   <p>Bonjour,</p>
   <p>Dans le cadre du rapprochement de nos bons de livraison et de vos factures, nous vous remercions de bien vouloir nous transmettre&nbsp;:</p>
   <ul>
-    <li>la facture au format PDF, ou</li>
-    <li>le bon de livraison au format Excel</li>
+${requestedItems(delivery).map(item => `    <li>${item}</li>`).join("\n")}
   </ul>
   <p style="margin-bottom:4px;">Livraison concernée&nbsp;:</p>
   <ul>${details}</ul>

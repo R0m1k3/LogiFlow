@@ -438,6 +438,21 @@ CREATE TABLE IF NOT EXISTS "supplier_mail_logs" (
 CREATE INDEX IF NOT EXISTS idx_supplier_mail_logs_delivery ON supplier_mail_logs(delivery_id);
 CREATE INDEX IF NOT EXISTS idx_supplier_mail_logs_group ON supplier_mail_logs(group_id);
 
+-- Validations de facture gardées dans LogiFlow, hors NocoDB (webhook ou NocoDB)
+CREATE TABLE IF NOT EXISTS "invoice_validations" (
+  "id" serial PRIMARY KEY NOT NULL,
+  "delivery_id" integer NOT NULL UNIQUE REFERENCES deliveries(id) ON DELETE CASCADE,
+  "group_id" integer NOT NULL,
+  "source" varchar(20) NOT NULL,
+  "document_type" varchar(50),
+  "file_name" varchar(255),
+  "data" jsonb,
+  "validated_by" varchar,
+  "validated_by_name" varchar(255),
+  "validated_at" timestamp DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_invoice_validations_group ON invoice_validations(group_id);
+
 -- Clés de l'API externe de rapprochement (empreinte SHA-256, jamais la clé en clair)
 CREATE TABLE IF NOT EXISTS "external_api_keys" (
   "id" serial PRIMARY KEY NOT NULL,

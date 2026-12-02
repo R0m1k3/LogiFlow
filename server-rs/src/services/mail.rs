@@ -31,6 +31,53 @@ pub struct MailDelivery {
     pub delivered_date: Option<NaiveDateTime>,
     pub supplier_name: Option<String>,
     pub group_name: Option<String>,
+    /// Document demandé au fournisseur
+    pub document: DocumentRequest,
+}
+
+/// Document demandé dans le mail : la facture, le BL, ou l'un des deux (ancien mail)
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DocumentRequest {
+    Invoice,
+    Bl,
+    #[default]
+    Either,
+}
+
+impl DocumentRequest {
+    /// « invoice », « bl » ; toute autre valeur (ou rien) : l'un ou l'autre
+    pub fn parse(value: Option<&str>) -> Self {
+        match value.map(str::trim) {
+            Some("invoice") => Self::Invoice,
+            Some("bl") => Self::Bl,
+            _ => Self::Either,
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Invoice => "invoice",
+            Self::Bl => "bl",
+            Self::Either => "either",
+        }
+    }
+
+    fn subject_prefix(self) -> &'static str {
+        match self {
+            Self::Invoice => "Demande de facture (PDF)",
+            Self::Bl => "Demande de BL (Excel)",
+            Self::Either => "Demande de facture (PDF) ou BL (Excel)",
+        }
+    }
+
+    /// Lignes de la liste des documents demandés
+    fn items(self) -> &'static [&'static str] {
+        match self {
+            Self::Invoice => &["la facture au format PDF"],
+            Self::Bl => &["le bon de livraison au format Excel"],
+            Self::Either => &["la facture au format PDF, ou", "le bon de livraison au format Excel"],
+        }
+    }
 }
 
 /// Coordonnées du magasin reprises dans la signature (StoreSignature)
@@ -78,7 +125,7 @@ pub fn subject(delivery: &MailDelivery) -> String {
         (None, Some(date)) => format!("Livraison du {date}"),
         (None, None) => "Livraison".to_string(),
     };
-    let mut parts = vec!["Demande de facture (PDF) ou BL (Excel)".to_string()];
+    let mut parts = vec![delivery.document.subject_prefix().to_string()];
     parts.push(match (bl_number, &date) {
         (Some(_), Some(date)) => format!("{reference} du {date}"),
         _ => reference,
@@ -146,14 +193,12 @@ pub fn text(delivery: &MailDelivery, store: Option<&StoreSignature>) -> String {
         "",
         "Dans le cadre du rapprochement de nos bons de livraison et de vos factures, nous vous remercions de bien vouloir nous transmettre :",
         "",
-        "- la facture au format PDF, ou",
-        "- le bon de livraison au format Excel",
-        "",
-        "Livraison concernée :",
     ]
     .iter()
     .map(|line| line.to_string())
     .collect();
+    lines.extend(delivery.document.items().iter().map(|item| format!("- {item}")));
+    lines.extend(["".to_string(), "Livraison concernée :".to_string()]);
     lines.extend(details(delivery).into_iter().map(|line| format!("- {line}")));
     lines.extend(
         ["", "Vous en remerciant par avance.", "", "Cordialement,"]
@@ -177,6 +222,13 @@ fn escape_html(value: &str) -> String {
 
 /// buildSupplierMailHtml : version HTML, signature et logo (référencé par cid:logo)
 pub fn html(delivery: &MailDelivery, store: Option<&StoreSignature>, has_logo: bool) -> String {
+    let items = delivery
+        .document
+        .items()
+        .iter()
+        .map(|item| format!("    <li>{item}</li>"))
+        .collect::<Vec<_>>()
+        .join("\n");
     let details: String = details(delivery)
         .iter()
         .map(|line| format!("<li>{}</li>", escape_html(line)))
@@ -215,8 +267,7 @@ pub fn html(delivery: &MailDelivery, store: Option<&StoreSignature>, has_logo: b
   <p>Bonjour,</p>
   <p>Dans le cadre du rapprochement de nos bons de livraison et de vos factures, nous vous remercions de bien vouloir nous transmettre&nbsp;:</p>
   <ul>
-    <li>la facture au format PDF, ou</li>
-    <li>le bon de livraison au format Excel</li>
+{items}
   </ul>
   <p style=\"margin-bottom:4px;\">Livraison concernée&nbsp;:</p>
   <ul>{details}</ul>
@@ -470,6 +521,7 @@ mod tests {
             delivered_date: NaiveDate::from_ymd_opt(2026, 10, 10).and_then(|d| d.and_hms_opt(14, 0, 0)),
             supplier_name: Some("Bonduelle".into()),
             group_name: Some("Magasin Nancy".into()),
+            ..Default::default()
         }
     }
 
@@ -513,6 +565,26 @@ mod tests {
             text(&MailDelivery::default(), None),
             "Bonjour,\n\nDans le cadre du rapprochement de nos bons de livraison et de vos factures, nous vous remercions de bien vouloir nous transmettre :\n\n- la facture au format PDF, ou\n- le bon de livraison au format Excel\n\nLivraison concernée :\n- (informations de livraison à préciser)\n\nVous en remerciant par avance.\n\nCordialement,"
         );
+    }
+
+    #[test]
+    fn mail_facture_ou_bl_seul() {
+        let invoice = MailDelivery { document: DocumentRequest::Invoice, ..delivery() };
+        assert!(subject(&invoice).starts_with("Demande de facture (PDF) - BL n° BL-1002"));
+        let body = text(&invoice, None);
+        assert!(body.contains(":\n\n- la facture au format PDF\n\nLivraison concernée :"));
+        assert!(!body.contains("Excel"));
+        assert!(html(&invoice, None, false).contains("<li>la facture au format PDF</li>\n  </ul>"));
+
+        let bl = MailDelivery { document: DocumentRequest::Bl, ..delivery() };
+        assert!(subject(&bl).starts_with("Demande de BL (Excel) - BL n° BL-1002"));
+        let body = text(&bl, None);
+        assert!(body.contains(":\n\n- le bon de livraison au format Excel\n\nLivraison concernée :"));
+        assert!(!body.contains("PDF"));
+
+        assert_eq!(DocumentRequest::parse(Some("bl")), DocumentRequest::Bl);
+        assert_eq!(DocumentRequest::parse(Some("invoice")), DocumentRequest::Invoice);
+        assert_eq!(DocumentRequest::parse(None), DocumentRequest::Either);
     }
 
     #[test]

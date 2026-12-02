@@ -17,7 +17,7 @@
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use chrono::{NaiveDate, NaiveDateTime};
 use rust_decimal::Decimal;
@@ -38,6 +38,7 @@ use crate::services::nocodb::{self, truthy};
 use crate::zod::{Field, Object};
 
 mod send_invoice;
+mod validation;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -67,6 +68,11 @@ pub fn routes() -> Router<AppState> {
             "/api/reconciliation/send-invoice",
             post(send_invoice::send_invoice),
         )
+        .route("/api/invoice-validations", get(validation::list))
+        .route(
+            "/api/deliveries/{id}/invoice-validation",
+            delete(validation::reset),
+        )
 }
 
 const COMMENT_TYPES: &[&str] = &["info", "warning", "error", "success"];
@@ -81,6 +87,21 @@ fn comment_schema() -> Object {
 }
 
 /// Hors admin, l'utilisateur doit appartenir au magasin
+/// Nom lisible de l'utilisateur : prénom nom, sinon identifiant de connexion, sinon id
+fn display_name(user: &CurrentUser) -> String {
+    let account = &user.user;
+    let name = [account.first_name.as_deref(), account.last_name.as_deref()]
+        .into_iter()
+        .flatten()
+        .filter(|name| !name.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some(js::trim(&name).to_string())
+        .filter(|name| !name.is_empty())
+        .or_else(|| Some(account.username.clone()).filter(|name| !name.is_empty()))
+        .unwrap_or_else(|| account.id.clone())
+}
+
 fn check_group(user: &CurrentUser, group_id: i32) -> Result<(), AppError> {
     if user.is_admin() || user.group_ids().contains(&group_id) {
         Ok(())
@@ -121,6 +142,7 @@ impl DeliveryAccess {
             delivered_date: self.delivered_date,
             supplier_name: self.supplier_name.clone(),
             group_name: self.group_name.clone(),
+            document: Default::default(),
         }
     }
 }
@@ -406,7 +428,10 @@ async fn send_supplier_mail(
     State(state): State<AppState>,
     user: CurrentUser,
     Path(id): Path<String>,
+    JsonBody(body): JsonBody,
 ) -> ApiResult {
+    // Document demandé : « invoice » (facture PDF), « bl » (BL Excel), sinon l'un ou l'autre
+    let document = mail::DocumentRequest::parse(body.get("documentType").and_then(Value::as_str));
     let delivery = load_delivery(&state.db, &id)
         .await
         .map_err(|error| mail_failure(&nocodb::database_message(&error)))?
@@ -456,17 +481,11 @@ async fn send_supplier_mail(
 
     // Tentative journalisée, réussie ou non ; un échec du journal n'annule pas l'envoi
     let account = &user.user;
-    let sender_name = [account.first_name.as_deref(), account.last_name.as_deref()]
-        .into_iter()
-        .flatten()
-        .filter(|name| !name.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let sender_name = Some(js::trim(&sender_name).to_string())
-        .filter(|name| !name.is_empty())
-        .or_else(|| Some(account.username.clone()).filter(|name| !name.is_empty()))
-        .unwrap_or_else(|| account.id.clone());
-    let mail_delivery = delivery.mail_delivery();
+    let sender_name = display_name(&user);
+    let mail_delivery = MailDelivery {
+        document,
+        ..delivery.mail_delivery()
+    };
     let supplier_name = delivery.supplier_name.clone().filter(|name| !name.is_empty());
     let sent = mail::send_supplier_document_request(
         &group,
@@ -504,6 +523,7 @@ async fn send_supplier_mail(
             "sentTo": supplier_email,
             "supplierName": supplier_name,
             "messageId": message_id,
+            "documentType": document.code(),
         }))
         .into_response()),
         Err(message) => Err(mail_failure(&message)),
@@ -628,8 +648,26 @@ async fn verify_delivery_invoice(
     // Une référence de facture ou un numéro de BL non vide
     let invoice_reference = body.get("invoiceReference");
     let bl_number = body.get("blNumber");
+    // Validation gardée dans LogiFlow (webhook ou vérification précédente)
+    let stored = validation::find(&state.db, delivery.id)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::error!(%error, delivery_id = delivery.id, "lecture de la validation de facture");
+            None
+        });
+    let stored_response = |stored: &validation::InvoiceValidation| -> ApiResult {
+        let mut body = serde_json::to_value(validation::stored_result(stored)).or_500("Failed to verify invoice")?;
+        if let Some(object) = body.as_object_mut() {
+            object.insert("validation".into(), json!(stored));
+        }
+        Ok(Json(body).into_response())
+    };
+
     let reference_blank = blank("invoiceReference", invoice_reference).map_err(failed)?;
     if reference_blank && blank("blNumber", bl_number).map_err(failed)? {
+        if let Some(stored) = &stored {
+            return stored_response(stored);
+        }
         return Err(AppError::bad_request("Référence de facture ou numéro BL requis"));
     }
     let force_refresh = body.get("forceRefresh").is_some_and(truthy);
@@ -657,6 +695,21 @@ async fn verify_delivery_invoice(
         _ => Verification::failure("Aucune référence de facture ou numéro BL fourni"),
     };
     save_verification(&state.db, delivery.id, &result).await;
+
+    // Validation gardée dans LogiFlow : enregistrée quand NocoDB trouve la facture,
+    // et rendue quand NocoDB ne la trouve pas (ou plus)
+    if result.exists {
+        if stored.is_none()
+            && let Err(error) =
+                validation::save_nocodb(&state.db, delivery.id, delivery.group_id, &result, user.id()).await
+        {
+            tracing::error!(%error, delivery_id = delivery.id, "enregistrement de la validation de facture");
+        }
+        return Ok(Json(result).into_response());
+    }
+    if let Some(stored) = &stored {
+        return stored_response(stored);
+    }
     Ok(Json(result).into_response())
 }
 

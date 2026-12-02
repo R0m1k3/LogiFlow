@@ -1002,6 +1002,23 @@ export const supplierMailLogs = pgTable("supplier_mail_logs", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// Validations de facture gardées dans LogiFlow, hors NocoDB : envoi réussi au
+// webhook ou facture trouvée dans NocoDB ; un admin peut les réinitialiser
+export const invoiceValidations = pgTable("invoice_validations", {
+  id: serial("id").primaryKey(),
+  deliveryId: integer("delivery_id").notNull().unique(),
+  groupId: integer("group_id").notNull(),
+  source: varchar("source", { length: 20 }).notNull(), // 'webhook' | 'nocodb'
+  documentType: varchar("document_type", { length: 50 }), // type envoyé au webhook
+  fileName: varchar("file_name", { length: 255 }),
+  data: jsonb("data"),
+  validatedBy: varchar("validated_by"),
+  validatedByName: varchar("validated_by_name", { length: 255 }),
+  validatedAt: timestamp("validated_at").defaultNow(),
+});
+
+export type InvoiceValidation = typeof invoiceValidations.$inferSelect;
+
 export const webhookBapConfig = pgTable("webhook_bap_config", {
   id: serial("id").primaryKey(),
   name: varchar("name", { length: 100 }).notNull().default("Configuration BAP"),
