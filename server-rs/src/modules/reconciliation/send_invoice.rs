@@ -27,6 +27,8 @@ use crate::error::{ApiResult, AppError};
 use crate::modules::bap::node_fetch_post;
 use crate::services::nocodb::database_message;
 
+use super::validation::{self, WebhookValidation};
+
 fn error_body(status: StatusCode, error: &str) -> AppError {
     AppError::with_body(status, json!({ "error": error }))
 }
@@ -316,6 +318,19 @@ pub async fn send_invoice(
         ));
     };
 
+    // Livraison concernée (facultative) : un envoi réussi valide sa facture dans LogiFlow
+    let delivery = match parts.get("deliveryId") {
+        Some(Part::Text(raw)) if !raw.trim().is_empty() => {
+            let delivery = super::load_delivery(&state.db, raw.trim())
+                .await
+                .map_err(|error| server_error(&database_message(&error)))?
+                .ok_or_else(|| error_body(StatusCode::NOT_FOUND, "Livraison introuvable"))?;
+            super::check_group(&user, delivery.group_id)?;
+            Some(delivery)
+        }
+        _ => None,
+    };
+
     let fields = [
         ("supplier", Part::text_or(parts.get("supplier"), "")),
         ("blNumber", Part::text_or(parts.get("blNumber"), "")),
@@ -330,7 +345,41 @@ pub async fn send_invoice(
     .await;
     match response {
         Ok((status, _)) if status.is_success() => {
-            Ok(Json(json!({ "success": true, "message": "Facture envoyée" })).into_response())
+            let Some(delivery) = delivery else {
+                return Ok(Json(json!({ "success": true, "message": "Facture envoyée" })).into_response());
+            };
+            let [(_, supplier), (_, bl_number), (_, document_type)] = &fields;
+            let user_name = super::display_name(&user);
+            let entry = WebhookValidation {
+                delivery_id: delivery.id,
+                group_id: delivery.group_id,
+                document_type,
+                file_name: filename,
+                data: json!({
+                    "supplierName": supplier,
+                    "blNumber": bl_number,
+                    "fileSize": data.len(),
+                }),
+                user_id: user.id(),
+                user_name: &user_name,
+            };
+            match validation::save_webhook(&state.db, &entry).await {
+                Ok(saved) => Ok(Json(json!({
+                    "success": true,
+                    "message": "Facture envoyée",
+                    "validation": saved,
+                }))
+                .into_response()),
+                Err(error) => {
+                    tracing::error!(%error, delivery_id = delivery.id, "enregistrement de la validation par webhook");
+                    Ok(Json(json!({
+                        "success": true,
+                        "message": "Facture envoyée, mais la validation n'a pas pu être enregistrée",
+                        "validation": null,
+                    }))
+                    .into_response())
+                }
+            }
         }
         Ok((status, details)) => {
             tracing::error!(%status, "webhook de facture en erreur");

@@ -433,10 +433,46 @@ CREATE TABLE IF NOT EXISTS "supplier_mail_logs" (
   "message_id" varchar(255),
   "sent_by" varchar NOT NULL,
   "sent_by_name" varchar(255),
-  "created_at" timestamp DEFAULT CURRENT_TIMESTAMP
+  "created_at" timestamp DEFAULT CURRENT_TIMESTAMP,
+  "document_type" varchar(20)
 );
 CREATE INDEX IF NOT EXISTS idx_supplier_mail_logs_delivery ON supplier_mail_logs(delivery_id);
 CREATE INDEX IF NOT EXISTS idx_supplier_mail_logs_group ON supplier_mail_logs(group_id);
+
+-- Paramètres des mails fournisseurs (une seule ligne) : compte d'envoi, modèles, signature
+CREATE TABLE IF NOT EXISTS supplier_mail_settings (
+  id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  smtp_enabled BOOLEAN NOT NULL DEFAULT false,
+  smtp_host VARCHAR(255),
+  smtp_port INTEGER,
+  smtp_secure BOOLEAN NOT NULL DEFAULT false,
+  smtp_user VARCHAR(255),
+  smtp_password VARCHAR(512),
+  smtp_sender_email VARCHAR(255),
+  smtp_sender_name VARCHAR(255),
+  invoice_subject TEXT,
+  invoice_body TEXT,
+  bl_subject TEXT,
+  bl_body TEXT,
+  signature_html TEXT,
+  updated_by VARCHAR,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Validations de facture gardées dans LogiFlow, hors NocoDB (webhook ou NocoDB)
+CREATE TABLE IF NOT EXISTS "invoice_validations" (
+  "id" serial PRIMARY KEY NOT NULL,
+  "delivery_id" integer NOT NULL UNIQUE REFERENCES deliveries(id) ON DELETE CASCADE,
+  "group_id" integer NOT NULL,
+  "source" varchar(20) NOT NULL,
+  "document_type" varchar(50),
+  "file_name" varchar(255),
+  "data" jsonb,
+  "validated_by" varchar,
+  "validated_by_name" varchar(255),
+  "validated_at" timestamp DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_invoice_validations_group ON invoice_validations(group_id);
 
 -- Clés de l'API externe de rapprochement (empreinte SHA-256, jamais la clé en clair)
 CREATE TABLE IF NOT EXISTS "external_api_keys" (

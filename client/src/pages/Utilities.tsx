@@ -10,6 +10,7 @@ import {
   Send,
   Code,
   Plug,
+  Mail,
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -23,6 +24,7 @@ import WeatherSettings from "./WeatherSettings";
 import WebhookBAPConfig from "./WebhookBAPConfig";
 import SQLExecutor from "./SQLExecutor";
 import ExternalApiSettings from "./ExternalApiSettings";
+import SupplierMailSettings from "./SupplierMailSettings";
 
 export default function Utilities() {
   const { user } = useAuthUnified();
@@ -33,7 +35,8 @@ export default function Utilities() {
     if (path === '/nocodb-config') return 'nocodb';
     if (path === '/database-debug') return 'debug';
     if (path === '/weather-settings') return 'weather';
-    if (new URLSearchParams(window.location.search).get('tab') === 'api') return 'api';
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    if (tab === 'api' || tab === 'mails') return tab;
     return 'backups';
   });
 
@@ -119,6 +122,12 @@ export default function Utilities() {
                 API externe
               </TabsTrigger>
             )}
+            {canManageExternalApi && (
+              <TabsTrigger value="mails" className="flex items-center gap-2">
+                <Mail className="w-4 h-4" />
+                Mails fournisseurs
+              </TabsTrigger>
+            )}
             {canExecuteSQL && (
               <TabsTrigger value="sql" className="flex items-center gap-2">
                 <Code className="w-4 h-4" />
@@ -172,6 +181,14 @@ export default function Utilities() {
             <TabsContent value="api" className="flex-1 overflow-hidden">
               <div className="h-full bg-gray-50 -m-6 p-6">
                 <ExternalApiSettings />
+              </div>
+            </TabsContent>
+          )}
+
+          {canManageExternalApi && (
+            <TabsContent value="mails" className="flex-1 overflow-hidden">
+              <div className="h-full bg-gray-50 -m-6 p-6">
+                <SupplierMailSettings />
               </div>
             </TabsContent>
           )}

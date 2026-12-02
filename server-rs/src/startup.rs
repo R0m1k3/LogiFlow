@@ -75,6 +75,50 @@ const SCHEMA_STATEMENTS: &[(&str, &str)] = &[
         "CREATE INDEX IF NOT EXISTS idx_supplier_mail_logs_group ON supplier_mail_logs(group_id)",
     ),
     (
+        "type de document des courriels fournisseurs",
+        "ALTER TABLE supplier_mail_logs ADD COLUMN IF NOT EXISTS document_type VARCHAR(20)",
+    ),
+    (
+        "paramètres des mails fournisseurs",
+        "CREATE TABLE IF NOT EXISTS supplier_mail_settings (
+           id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+           smtp_enabled BOOLEAN NOT NULL DEFAULT false,
+           smtp_host VARCHAR(255),
+           smtp_port INTEGER,
+           smtp_secure BOOLEAN NOT NULL DEFAULT false,
+           smtp_user VARCHAR(255),
+           smtp_password VARCHAR(512),
+           smtp_sender_email VARCHAR(255),
+           smtp_sender_name VARCHAR(255),
+           invoice_subject TEXT,
+           invoice_body TEXT,
+           bl_subject TEXT,
+           bl_body TEXT,
+           signature_html TEXT,
+           updated_by VARCHAR,
+           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+         )",
+    ),
+    (
+        "validations de facture gardées hors NocoDB",
+        "CREATE TABLE IF NOT EXISTS invoice_validations (
+           id SERIAL PRIMARY KEY,
+           delivery_id INTEGER NOT NULL UNIQUE REFERENCES deliveries(id) ON DELETE CASCADE,
+           group_id INTEGER NOT NULL,
+           source VARCHAR(20) NOT NULL,
+           document_type VARCHAR(50),
+           file_name VARCHAR(255),
+           data JSONB,
+           validated_by VARCHAR,
+           validated_by_name VARCHAR(255),
+           validated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+         )",
+    ),
+    (
+        "index des validations de facture par magasin",
+        "CREATE INDEX IF NOT EXISTS idx_invoice_validations_group ON invoice_validations(group_id)",
+    ),
+    (
         "clés de l'API externe",
         "CREATE TABLE IF NOT EXISTS external_api_keys (
            id SERIAL PRIMARY KEY,

@@ -12,10 +12,18 @@ import { useStore } from "@/contexts/StoreContext";
 import { useAuthUnified } from "@/hooks/useAuthUnified";
 import { usePermissions } from "@shared/permissions";
 import { Pagination, usePagination } from "@/components/ui/pagination";
-import { Search, Edit, FileText, Settings, Eye, AlertTriangle, X, Check, Trash2, Ban, Filter, Upload, CheckCircle, XCircle, Clock, MessageSquare, Mail, FileUp } from "lucide-react";
+import { Search, Edit, FileText, Settings, Eye, AlertTriangle, X, Check, Trash2, Ban, Filter, Upload, CheckCircle, XCircle, Clock, MessageSquare, Mail, FileUp, FileSpreadsheet, RotateCcw } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import ReconciliationComments from "@/components/ReconciliationComments";
 import ReconciliationModal from "@/components/modals/ReconciliationModal";
@@ -177,6 +185,52 @@ export default function BLReconciliation() {
     }
     return map;
   }, [supplierMailLogs]);
+
+  // Type de document demandé, déduit de l'objet du mail journalisé
+  const mailRequestLabel = (log: any): string => {
+    if (log?.documentType === 'invoice') return 'Demande de facture';
+    if (log?.documentType === 'bl') return 'Demande de BL';
+    const subject: string = log?.subject || '';
+    if (subject.startsWith('Demande de facture (PDF) -')) return 'Demande de facture';
+    if (subject.startsWith('Demande de BL (Excel) -')) return 'Demande de BL';
+    return 'Demande de facture ou BL';
+  };
+
+  // Validations de facture gardées dans LogiFlow (envoi au webhook ou facture
+  // trouvée dans NocoDB) : elles restent valables même si NocoDB ne trouve plus la facture
+  const { data: invoiceValidations = [] } = useQuery<any[]>({
+    queryKey: ['/api/invoice-validations', selectedStoreId],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (selectedStoreId && (user?.role === 'admin' || user?.role === 'directeur')) {
+        params.append('storeId', selectedStoreId.toString());
+      }
+      const response = await fetch(`/api/invoice-validations?${params.toString()}`, {
+        credentials: 'include'
+      });
+      if (!response.ok) throw new Error('Failed to fetch invoice validations');
+      return response.json();
+    },
+    enabled: !!user,
+  });
+
+  const validationByDelivery = React.useMemo(() => {
+    const map = new Map<number, any>();
+    for (const validation of invoiceValidations) {
+      map.set(validation.deliveryId, validation);
+    }
+    return map;
+  }, [invoiceValidations]);
+
+  const describeValidation = (validation: any): string => {
+    const when = safeFormat(validation.validatedAt, 'dd/MM/yyyy à HH:mm');
+    const who = validation.validatedByName || validation.validatedBy || '';
+    if (validation.source === 'webhook') {
+      const file = validation.fileName ? ` (${validation.fileName})` : '';
+      return `Facture validée par envoi au webhook le ${when}${who ? ` par ${who}` : ''}${file}`;
+    }
+    return `Facture trouvée dans NocoDB le ${when}, validation gardée dans LogiFlow`;
+  };
 
   // ---------------------------------------------------------------------------
   // File d'attente des vérifications de facture
@@ -435,6 +489,19 @@ export default function BLReconciliation() {
     deliveriesWithBL.forEach((delivery: any) => {
       const hasVerifiableData = delivery.invoiceReference || delivery.blNumber;
 
+      // Validation gardée dans LogiFlow → coche verte sans appel réseau
+      const storedValidation = validationByDelivery.get(delivery.id);
+      if (storedValidation && !delivery.reconciled) {
+        cachedResults[delivery.id] = {
+          exists: true,
+          matchType: 'stored_validation',
+          fromCache: true,
+          permanent: true,
+          validation: storedValidation
+        };
+        return;
+      }
+
       if (delivery.reconciled) {
         // Livraison déjà réconciliée → coche verte sans vérification
         cachedResults[delivery.id] = {
@@ -489,7 +556,7 @@ export default function BLReconciliation() {
 
       return changed ? merged : prev;
     });
-  }, [deliveriesWithBL]);
+  }, [deliveriesWithBL, validationByDelivery]);
 
   // Séparer les livraisons : non validées manuelles et toutes les validées.
   // Le fournisseur (dont automaticReconciliation) est joint à chaque livraison.
@@ -609,6 +676,7 @@ export default function BLReconciliation() {
       formData.append('supplier', selectedDeliveryForInvoice.supplier?.name || '');
       formData.append('blNumber', selectedDeliveryForInvoice.blNumber || '');
       formData.append('type', 'Facture');
+      formData.append('deliveryId', String(selectedDeliveryForInvoice.id));
 
       // Envoyer via route backend proxy (résout problèmes CORS)
       const response = await fetch('/api/reconciliation/send-invoice', {
@@ -622,11 +690,28 @@ export default function BLReconciliation() {
         throw new Error(errorData.error || `Erreur ${response.status}`);
       }
 
+      const sent = await response.json().catch(() => ({}));
       handleCloseWaitingModal();
-      
+
+      // Envoi réussi = facture validée, gardée dans LogiFlow même hors NocoDB
+      if (sent?.validation) {
+        setVerificationResults(prev => ({
+          ...prev,
+          [selectedDeliveryForInvoice.id]: {
+            exists: true,
+            matchType: 'stored_validation',
+            permanent: true,
+            validation: sent.validation,
+          },
+        }));
+      }
+      queryClient.invalidateQueries({ queryKey: ['/api/invoice-validations'] });
+
       toast({
         title: "Succès",
-        description: "Facture traitée avec succès via le webhook",
+        description: sent?.validation
+          ? "Facture envoyée au webhook et validée"
+          : sent?.message || "Facture traitée avec succès via le webhook",
       });
 
       // Reset des données
@@ -690,12 +775,12 @@ export default function BLReconciliation() {
   // Envoi de la demande de facture (PDF) / BL (Excel) au fournisseur.
   // Le mail part du serveur SMTP configuré sur la fiche du magasin.
   const sendSupplierMailMutation = useMutation({
-    mutationFn: async (delivery: any) => {
-      return await apiRequest(`/api/deliveries/${delivery.id}/send-supplier-mail`, 'POST');
+    mutationFn: async ({ delivery, documentType }: { delivery: any; documentType: 'invoice' | 'bl' }) => {
+      return await apiRequest(`/api/deliveries/${delivery.id}/send-supplier-mail`, 'POST', { documentType });
     },
     onSuccess: (result: any) => {
       toast({
-        title: "Mail envoyé",
+        title: result?.documentType === 'bl' ? "Demande de BL envoyée" : "Demande de facture envoyée",
         description: `Demande envoyée à ${result?.supplierName || 'le fournisseur'} (${result?.sentTo})`,
       });
       // Rafraîchir l'historique pour marquer la ligne comme relancée
@@ -708,7 +793,7 @@ export default function BLReconciliation() {
         variant: "destructive",
       });
     },
-    onSettled: (_result, _error, delivery: any) => {
+    onSettled: (_result, _error, { delivery }) => {
       setSendingMailDeliveries(prev => {
         const next = new Set(prev);
         next.delete(delivery.id);
@@ -717,7 +802,7 @@ export default function BLReconciliation() {
     },
   });
 
-  const handleRequestDocumentsByEmail = (delivery: any) => {
+  const handleRequestDocumentsByEmail = (delivery: any, documentType: 'invoice' | 'bl') => {
     const supplierEmail = getSupplierEmail(delivery);
 
     if (!supplierEmail) {
@@ -734,7 +819,75 @@ export default function BLReconciliation() {
     if (sendingMailDeliveries.has(delivery.id)) return;
 
     setSendingMailDeliveries(prev => new Set(prev).add(delivery.id));
-    sendSupplierMailMutation.mutate(delivery);
+    sendSupplierMailMutation.mutate({ delivery, documentType });
+  };
+
+  // Bouton mail : choix du document demandé au fournisseur (facture PDF ou BL Excel)
+  const renderSupplierMailMenu = (delivery: any, trigger: (props: { title: string; isSending: boolean; lastMail: any; supplierEmail: string }) => React.ReactElement) => {
+    const supplierEmail = getSupplierEmail(delivery);
+    const isSending = sendingMailDeliveries.has(delivery.id);
+    const lastMail = lastMailByDelivery.get(delivery.id);
+    const supplierName = delivery.supplier?.name || 'ce fournisseur';
+    const title = isSending
+      ? "Envoi en cours..."
+      : !supplierEmail
+        ? `Aucune adresse email renseignée pour ${supplierName}`
+        : lastMail
+          ? `${mailRequestLabel(lastMail)} déjà envoyée le ${safeFormat(lastMail.createdAt, 'dd/MM/yyyy à HH:mm')} par ${lastMail.sentByName || lastMail.sentBy}. Cliquer pour renvoyer.`
+          : `Demander la facture (PDF) ou le BL (Excel) à ${supplierName} (${supplierEmail})`;
+    const button = trigger({ title, isSending, lastMail, supplierEmail });
+
+    // Sans adresse : le clic explique ce qui manque, sans ouvrir le menu
+    if (!supplierEmail || isSending) {
+      return React.cloneElement(button, {
+        onClick: () => handleRequestDocumentsByEmail(delivery, 'invoice'),
+      });
+    }
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuLabel className="text-xs font-normal text-gray-500">
+            Envoyer à {supplierEmail}
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => handleRequestDocumentsByEmail(delivery, 'invoice')}>
+            <FileText className="mr-2 h-4 w-4" />
+            Demander la facture (PDF)
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => handleRequestDocumentsByEmail(delivery, 'bl')}>
+            <FileSpreadsheet className="mr-2 h-4 w-4" />
+            Demander le BL (Excel)
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  };
+
+  // Réinitialisation (admin) d'une validation gardée dans LogiFlow, puis nouvelle vérification NocoDB
+  const handleResetValidation = async (delivery: any) => {
+    if (!window.confirm("Réinitialiser la validation de cette facture ? Elle sera de nouveau vérifiée dans NocoDB.")) {
+      return;
+    }
+    try {
+      await apiRequest(`/api/deliveries/${delivery.id}/invoice-validation`, 'DELETE');
+      await queryClient.invalidateQueries({ queryKey: ['/api/invoice-validations'] });
+      setVerificationResults(prev => {
+        const next = { ...prev };
+        delete next[delivery.id];
+        return next;
+      });
+      toast({ title: "Validation réinitialisée", description: "Nouvelle vérification de la facture en cours" });
+      if (delivery.invoiceReference || delivery.blNumber) {
+        handleVerifyInvoice(delivery, true);
+      }
+    } catch (error: any) {
+      toast({
+        title: "Réinitialisation impossible",
+        description: error?.message || "La validation n'a pas pu être réinitialisée",
+        variant: "destructive",
+      });
+    }
   };
 
   const handleQuickValidate = async (delivery: any) => {
@@ -1102,7 +1255,27 @@ export default function BLReconciliation() {
                                       <Clock className="h-4 w-4 text-blue-500 animate-spin" />
                                     ) : verificationResults[delivery.id] ? (
                                       verificationResults[delivery.id].exists ? (
-                                        <CheckCircle className="h-4 w-4 text-green-500 cursor-help" />
+                                        (() => {
+                                          const storedValidation = validationByDelivery.get(delivery.id) || verificationResults[delivery.id].validation;
+                                          return (
+                                            <span className="flex items-center gap-1">
+                                              <span title={storedValidation ? describeValidation(storedValidation) : 'Facture trouvée dans NocoDB'}>
+                                                <CheckCircle
+                                                  className={`h-4 w-4 cursor-help ${storedValidation?.source === 'webhook' ? 'text-emerald-600 fill-emerald-50' : 'text-green-500'}`}
+                                                />
+                                              </span>
+                                              {user?.role === 'admin' && storedValidation && (
+                                                <button
+                                                  onClick={() => handleResetValidation(delivery)}
+                                                  className="text-gray-300 hover:text-orange-500 transition-colors"
+                                                  title="Réinitialiser la validation (admin)"
+                                                >
+                                                  <RotateCcw className="h-3.5 w-3.5" />
+                                                </button>
+                                              )}
+                                            </span>
+                                          );
+                                        })()
                                       ) : (
                                         <XCircle className="h-4 w-4 text-red-500 cursor-help" />
                                       )
@@ -1182,41 +1355,27 @@ export default function BLReconciliation() {
                             </td>
                             <td className="px-6 py-4 whitespace-nowrap text-right">
                               <div className="flex items-center justify-end space-x-2">
-                                {(() => {
-                                  const supplierEmail = getSupplierEmail(delivery);
-                                  const isSending = sendingMailDeliveries.has(delivery.id);
-                                  const lastMail = lastMailByDelivery.get(delivery.id);
-                                  return (
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      disabled={isSending}
-                                      onClick={() => handleRequestDocumentsByEmail(delivery)}
-                                      className={`h-8 w-8 p-0 ${
-                                        !supplierEmail
-                                          ? 'text-gray-400 hover:text-gray-500'
-                                          : lastMail
-                                            ? 'text-green-600 hover:text-green-700 border-green-300'
-                                            : 'text-blue-600 hover:text-blue-700 border-blue-300'
-                                      }`}
-                                      title={
-                                        isSending
-                                          ? "Envoi en cours..."
-                                          : !supplierEmail
-                                            ? `Aucune adresse email renseignée pour ${delivery.supplier?.name || 'ce fournisseur'}`
-                                            : lastMail
-                                              ? `Demande déjà envoyée le ${safeFormat(lastMail.createdAt, 'dd/MM/yyyy à HH:mm')} par ${lastMail.sentByName || lastMail.sentBy}. Cliquer pour renvoyer.`
-                                              : `Demander la facture (PDF) ou le BL (Excel) à ${delivery.supplier?.name || 'ce fournisseur'} (${supplierEmail})`
-                                      }
-                                    >
-                                      {isSending ? (
-                                        <Clock className="h-4 w-4 animate-spin" />
-                                      ) : (
-                                        <Mail className={`h-4 w-4 ${lastMail ? 'fill-green-100' : ''}`} />
-                                      )}
-                                    </Button>
-                                  );
-                                })()}
+                                {renderSupplierMailMenu(delivery, ({ title, isSending, lastMail, supplierEmail }) => (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={isSending}
+                                    className={`h-8 w-8 p-0 ${
+                                      !supplierEmail
+                                        ? 'text-gray-400 hover:text-gray-500'
+                                        : lastMail
+                                          ? 'text-green-600 hover:text-green-700 border-green-300'
+                                          : 'text-blue-600 hover:text-blue-700 border-blue-300'
+                                    }`}
+                                    title={title}
+                                  >
+                                    {isSending ? (
+                                      <Clock className="h-4 w-4 animate-spin" />
+                                    ) : (
+                                      <Mail className={`h-4 w-4 ${lastMail ? 'fill-green-100' : ''}`} />
+                                    )}
+                                  </Button>
+                                ))}
                                 {shouldShowInvoiceButton(delivery) && (
                                   <Button
                                     variant="outline"
@@ -1515,39 +1674,25 @@ export default function BLReconciliation() {
                               </td>
                               <td className="px-6 py-4 whitespace-nowrap text-right">
                                 <div className="flex items-center justify-end space-x-2">
-                                  {(() => {
-                                    const supplierEmail = getSupplierEmail(delivery);
-                                    const isSending = sendingMailDeliveries.has(delivery.id);
-                                    const lastMail = lastMailByDelivery.get(delivery.id);
-                                    return (
-                                      <button
-                                        disabled={isSending}
-                                        onClick={() => handleRequestDocumentsByEmail(delivery)}
-                                        className={`transition-colors duration-200 p-1 rounded opacity-70 ${
-                                          !supplierEmail
-                                            ? 'text-gray-400 hover:text-gray-500 hover:bg-gray-50'
-                                            : lastMail
-                                              ? 'text-green-600 hover:text-green-700 hover:bg-green-50'
-                                              : 'text-blue-600 hover:text-blue-700 hover:bg-blue-50'
-                                        }`}
-                                        title={
-                                          isSending
-                                            ? "Envoi en cours..."
-                                            : !supplierEmail
-                                              ? `Aucune adresse email renseignée pour ${delivery.supplier?.name || 'ce fournisseur'}`
-                                              : lastMail
-                                                ? `Demande déjà envoyée le ${safeFormat(lastMail.createdAt, 'dd/MM/yyyy à HH:mm')} par ${lastMail.sentByName || lastMail.sentBy}. Cliquer pour renvoyer.`
-                                                : `Demander la facture (PDF) ou le BL (Excel) à ${delivery.supplier?.name || 'ce fournisseur'} (${supplierEmail})`
-                                        }
-                                      >
-                                        {isSending ? (
-                                          <Clock className="w-4 h-4 animate-spin" />
-                                        ) : (
-                                          <Mail className={`w-4 h-4 ${lastMail ? 'fill-green-100' : ''}`} />
-                                        )}
-                                      </button>
-                                    );
-                                  })()}
+                                  {renderSupplierMailMenu(delivery, ({ title, isSending, lastMail, supplierEmail }) => (
+                                    <button
+                                      disabled={isSending}
+                                      className={`transition-colors duration-200 p-1 rounded opacity-70 ${
+                                        !supplierEmail
+                                          ? 'text-gray-400 hover:text-gray-500 hover:bg-gray-50'
+                                          : lastMail
+                                            ? 'text-green-600 hover:text-green-700 hover:bg-green-50'
+                                            : 'text-blue-600 hover:text-blue-700 hover:bg-blue-50'
+                                      }`}
+                                      title={title}
+                                    >
+                                      {isSending ? (
+                                        <Clock className="w-4 h-4 animate-spin" />
+                                      ) : (
+                                        <Mail className={`w-4 h-4 ${lastMail ? 'fill-green-100' : ''}`} />
+                                      )}
+                                    </button>
+                                  ))}
                                   <button
                                     onClick={() => handleOpenCommentModal(delivery)}
                                     className={`transition-colors duration-200 p-1 rounded ${

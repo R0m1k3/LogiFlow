@@ -2,4 +2,5 @@
 pub mod dates;
 pub mod invoice_verification;
 pub mod mail;
+pub mod mail_templates;
 pub mod nocodb;

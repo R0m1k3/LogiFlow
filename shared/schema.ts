@@ -1000,7 +1000,46 @@ export const supplierMailLogs = pgTable("supplier_mail_logs", {
   sentBy: varchar("sent_by").notNull(), // id utilisateur
   sentByName: varchar("sent_by_name", { length: 255 }), // nom lisible, figé
   createdAt: timestamp("created_at").defaultNow(),
+  documentType: varchar("document_type", { length: 20 }), // 'invoice' | 'bl' | 'either'
 });
+
+// Paramètres des mails fournisseurs (une seule ligne, id = 1) : compte d'envoi par
+// défaut, modèles « facture » et « BL », signature HTML (images en data URI)
+export const supplierMailSettings = pgTable("supplier_mail_settings", {
+  id: integer("id").primaryKey().default(1),
+  smtpEnabled: boolean("smtp_enabled").notNull().default(false),
+  smtpHost: varchar("smtp_host", { length: 255 }),
+  smtpPort: integer("smtp_port"),
+  smtpSecure: boolean("smtp_secure").notNull().default(false),
+  smtpUser: varchar("smtp_user", { length: 255 }),
+  smtpPassword: varchar("smtp_password", { length: 512 }), // chiffré
+  smtpSenderEmail: varchar("smtp_sender_email", { length: 255 }),
+  smtpSenderName: varchar("smtp_sender_name", { length: 255 }),
+  invoiceSubject: text("invoice_subject"),
+  invoiceBody: text("invoice_body"),
+  blSubject: text("bl_subject"),
+  blBody: text("bl_body"),
+  signatureHtml: text("signature_html"),
+  updatedBy: varchar("updated_by"),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// Validations de facture gardées dans LogiFlow, hors NocoDB : envoi réussi au
+// webhook ou facture trouvée dans NocoDB ; un admin peut les réinitialiser
+export const invoiceValidations = pgTable("invoice_validations", {
+  id: serial("id").primaryKey(),
+  deliveryId: integer("delivery_id").notNull().unique(),
+  groupId: integer("group_id").notNull(),
+  source: varchar("source", { length: 20 }).notNull(), // 'webhook' | 'nocodb'
+  documentType: varchar("document_type", { length: 50 }), // type envoyé au webhook
+  fileName: varchar("file_name", { length: 255 }),
+  data: jsonb("data"),
+  validatedBy: varchar("validated_by"),
+  validatedByName: varchar("validated_by_name", { length: 255 }),
+  validatedAt: timestamp("validated_at").defaultNow(),
+});
+
+export type InvoiceValidation = typeof invoiceValidations.$inferSelect;
 
 export const webhookBapConfig = pgTable("webhook_bap_config", {
   id: serial("id").primaryKey(),

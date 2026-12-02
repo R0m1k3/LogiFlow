@@ -13,6 +13,7 @@ pub mod external_api;
 pub mod ffnancy;
 pub mod groups;
 pub mod health;
+pub mod mail_settings;
 pub mod nocodb_config;
 pub mod orders;
 pub mod payment_schedule;
