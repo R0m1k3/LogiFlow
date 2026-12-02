@@ -55,15 +55,6 @@ const EMPTY_GROUP_FORM = {
   address: "",
   phone: "",
   logo: "",
-  // Configuration SMTP propre au magasin
-  smtpEnabled: false,
-  smtpHost: "",
-  smtpPort: "",
-  smtpSecure: false,
-  smtpUser: "",
-  smtpPassword: "",
-  smtpSenderEmail: "",
-  smtpSenderName: "",
 };
 
 export default function Groups() {
@@ -166,26 +157,6 @@ export default function Groups() {
     },
   });
 
-  // Test de la connexion SMTP du magasin (aucun message envoyé)
-  const testSmtpMutation = useMutation({
-    mutationFn: async (groupId: number) => {
-      return await apiRequest(`/api/groups/${groupId}/test-smtp`, 'POST');
-    },
-    onSuccess: (result: any) => {
-      toast({
-        title: "Connexion réussie",
-        description: result?.message || "Le serveur SMTP répond correctement",
-      });
-    },
-    onError: (error: any) => {
-      toast({
-        title: "Échec de la connexion",
-        description: error?.message || "Impossible de joindre le serveur SMTP",
-        variant: "destructive",
-      });
-    },
-  });
-
   // Lecture du logo en data URI : stocké tel quel sur la fiche magasin
   const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -282,15 +253,6 @@ export default function Groups() {
       address: (group as any).address || "",
       phone: (group as any).phone || "",
       logo: (group as any).logo || "",
-      smtpEnabled: Boolean((group as any).smtpEnabled),
-      smtpHost: (group as any).smtpHost || "",
-      smtpPort: (group as any).smtpPort?.toString() || "",
-      smtpSecure: Boolean((group as any).smtpSecure),
-      smtpUser: (group as any).smtpUser || "",
-      // Jamais renvoyé par l'API : vide = mot de passe inchangé
-      smtpPassword: "",
-      smtpSenderEmail: (group as any).smtpSenderEmail || "",
-      smtpSenderName: (group as any).smtpSenderName || "",
     });
     setShowEditModal(true);
   };
@@ -328,13 +290,7 @@ export default function Groups() {
     const submitData: any = {
       ...formData,
       nocodbConfigId: formData.nocodbConfigId ? parseInt(formData.nocodbConfigId) : null,
-      smtpPort: formData.smtpPort ? parseInt(formData.smtpPort) : null,
     };
-
-    // Mot de passe laissé vide = on conserve celui déjà enregistré
-    if (!formData.smtpPassword) {
-      delete submitData.smtpPassword;
-    }
 
     if (selectedGroup) {
       updateMutation.mutate(submitData);
@@ -797,134 +753,16 @@ export default function Groups() {
               </div>
             </div>
 
-            {/* Section Configuration SMTP du magasin */}
-            <div className="border-t pt-4 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-2">
-                  <div className="w-4 h-4 bg-purple-500 rounded"></div>
-                  <h3 className="font-medium text-gray-900">Envoi de mails (SMTP)</h3>
-                </div>
-                <label className="flex items-center space-x-2 text-sm text-gray-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formData.smtpEnabled}
-                    onChange={(e) => handleChange('smtpEnabled', e.target.checked)}
-                    className="rounded border-gray-300"
-                  />
-                  <span>Activé</span>
-                </label>
-              </div>
+            {/* Le compte d'envoi des mails se règle dans Paramètres > Mails fournisseurs */}
+            <div className="border-t pt-4">
               <p className="text-sm text-gray-600">
-                Serveur utilisé pour envoyer les demandes de facture aux fournisseurs
-                depuis le rapprochement. Chaque magasin utilise sa propre boîte mail.
+                Adresse d'envoi des mails du magasin (demandes de facture ou de BL, distributeur) :{" "}
+                <a href="/utilities?tab=mails" className="text-blue-700 underline underline-offset-2 hover:text-blue-800">
+                  Paramètres &gt; Mails fournisseurs
+                </a>
+                .
               </p>
-
-              {formData.smtpEnabled && (
-                <>
-                  <div className="grid grid-cols-3 gap-3">
-                    <div className="col-span-2">
-                      <Label htmlFor="smtpHost">Serveur SMTP *</Label>
-                      <Input
-                        id="smtpHost"
-                        value={formData.smtpHost}
-                        onChange={(e) => handleChange('smtpHost', e.target.value)}
-                        placeholder="smtp.office365.com"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="smtpPort">Port *</Label>
-                      <Input
-                        id="smtpPort"
-                        type="number"
-                        value={formData.smtpPort}
-                        onChange={(e) => handleChange('smtpPort', e.target.value)}
-                        placeholder="587"
-                      />
-                    </div>
-                  </div>
-
-                  <label className="flex items-center space-x-2 text-sm text-gray-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={formData.smtpSecure}
-                      onChange={(e) => handleChange('smtpSecure', e.target.checked)}
-                      className="rounded border-gray-300"
-                    />
-                    <span>Connexion SSL/TLS directe (port 465). Décoché = STARTTLS (port 587).</span>
-                  </label>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <Label htmlFor="smtpUser">Identifiant</Label>
-                      <Input
-                        id="smtpUser"
-                        value={formData.smtpUser}
-                        onChange={(e) => handleChange('smtpUser', e.target.value)}
-                        placeholder="magasin@lafoirfouille.fr"
-                        autoComplete="off"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="smtpPassword">Mot de passe</Label>
-                      <Input
-                        id="smtpPassword"
-                        type="password"
-                        value={formData.smtpPassword}
-                        onChange={(e) => handleChange('smtpPassword', e.target.value)}
-                        placeholder={
-                          selectedGroup && (selectedGroup as any).smtpPasswordSet
-                            ? "Inchangé"
-                            : "Mot de passe"
-                        }
-                        autoComplete="new-password"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <Label htmlFor="smtpSenderEmail">Adresse expéditeur *</Label>
-                      <Input
-                        id="smtpSenderEmail"
-                        type="email"
-                        value={formData.smtpSenderEmail}
-                        onChange={(e) => handleChange('smtpSenderEmail', e.target.value)}
-                        placeholder="magasin@lafoirfouille.fr"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="smtpSenderName">Nom affiché</Label>
-                      <Input
-                        id="smtpSenderName"
-                        value={formData.smtpSenderName}
-                        onChange={(e) => handleChange('smtpSenderName', e.target.value)}
-                        placeholder={formData.name || "LaFoir'Fouille Nancy"}
-                      />
-                    </div>
-                  </div>
-
-                  {selectedGroup && (
-                    <div>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="w-full"
-                        disabled={testSmtpMutation.isPending}
-                        onClick={() => testSmtpMutation.mutate(selectedGroup.id)}
-                      >
-                        {testSmtpMutation.isPending
-                          ? "Test en cours..."
-                          : "✉️ Tester la connexion SMTP"}
-                      </Button>
-                      <p className="text-xs text-gray-500 mt-1 text-center">
-                        Vérifie le serveur et les identifiants enregistrés, sans envoyer de message
-                      </p>
-                    </div>
-                  )}
-                </>
-              )}
             </div>
-
             </div>
             </div>
 

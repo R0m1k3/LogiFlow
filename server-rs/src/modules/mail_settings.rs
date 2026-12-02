@@ -6,10 +6,12 @@
 // PUT  /api/supplier-mail-settings          enregistrement
 // POST /api/supplier-mail-settings/preview  aperçu d'un mail (réglages en cours, non enregistrés)
 // POST /api/supplier-mail-settings/test     mail d'exemple envoyé avec les réglages enregistrés
+// PUT  /api/supplier-mail-settings/stores/{id}       compte d'envoi propre à un magasin (colonnes smtp_* de groups)
+// POST /api/supplier-mail-settings/stores/{id}/test  mail d'exemple avec le compte que le magasin utilise vraiment
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::response::IntoResponse;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::{NaiveDateTime, Utc};
 use rust_decimal::Decimal;
@@ -29,6 +31,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/supplier-mail-settings", get(read).put(save))
         .route("/api/supplier-mail-settings/preview", post(preview))
         .route("/api/supplier-mail-settings/test", post(send_test))
+        .route("/api/supplier-mail-settings/stores/{id}", put(save_store))
+        .route("/api/supplier-mail-settings/stores/{id}/test", post(send_store_test))
 }
 
 /// Signature : 5 Mo au plus (images comprises)
@@ -168,8 +172,10 @@ async fn read(State(state): State<AppState>, user: CurrentUser) -> ApiResult {
         .await
         .or_500("Lecture des paramètres de mail impossible")?
         .unwrap_or_default();
+    let stores = all_stores(&state.db).await?;
     Ok(Json(json!({
         "settings": settings.to_json(),
+        "stores": stores.iter().map(store_json).collect::<Vec<_>>(),
         "defaults": {
             "invoice": mail_templates::default_template(DocumentRequest::Invoice),
             "bl": mail_templates::default_template(DocumentRequest::Bl),
@@ -373,4 +379,198 @@ async fn send_test(State(state): State<AppState>, user: CurrentUser, JsonBody(bo
         .await
         .map_err(|message| AppError::bad_request(&format!("Envoi impossible : {message}")))?;
     Ok(Json(json!({ "success": true, "message": format!("Mail de test envoyé à {to}") })).into_response())
+}
+
+// ---------- Compte d'envoi par magasin ----------
+
+async fn all_stores(db: &sqlx::PgPool) -> Result<Vec<GroupsRow>, AppError> {
+    sqlx::query_as::<_, GroupsRow>(&<GroupsRow as crate::db::Table>::select("ORDER BY name"))
+        .fetch_all(db)
+        .await
+        .or_500("Lecture des magasins impossible")
+}
+
+async fn store_by_id(db: &sqlx::PgPool, id: &str) -> Result<GroupsRow, AppError> {
+    let id = crate::request::int_id(id, "Magasin introuvable")?;
+    crate::db::find_by_id::<GroupsRow>(db, id)
+        .await
+        .or_500("Lecture du magasin impossible")?
+        .ok_or_else(|| AppError::not_found("Magasin introuvable"))
+}
+
+/// Compte d'un magasin, sans le mot de passe
+fn store_json(group: &GroupsRow) -> Value {
+    json!({
+        "groupId": group.id,
+        "name": group.name,
+        "smtpEnabled": group.smtp_enabled == Some(true),
+        "smtpHost": group.smtp_host,
+        "smtpPort": group.smtp_port,
+        "smtpSecure": group.smtp_secure == Some(true),
+        "smtpUser": group.smtp_user,
+        "hasPassword": group.smtp_password.as_deref().is_some_and(|password| !password.is_empty()),
+        "smtpSenderEmail": group.smtp_sender_email,
+        "smtpSenderName": group.smtp_sender_name,
+    })
+}
+
+fn is_email(value: &str) -> bool {
+    match value.split_once('@') {
+        Some((local, domain)) => {
+            !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !value.contains(char::is_whitespace)
+        }
+        None => false,
+    }
+}
+
+/// Port facultatif : nombre ou texte, 1 à 65535
+fn port_of(body: &Value) -> Result<Option<i32>, AppError> {
+    match body.get("smtpPort") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) if text.trim().is_empty() => Ok(None),
+        Some(value) => value
+            .as_i64()
+            .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
+            .filter(|port| (1..=65535).contains(port))
+            .map(|port| Some(port as i32))
+            .ok_or_else(|| AppError::bad_request("Port SMTP invalide (1 à 65535)")),
+    }
+}
+
+/// Enregistre le compte propre d'un magasin. Désactivé : le magasin passe par le
+/// compte général (les champs saisis sont gardés pour une réactivation)
+async fn save_store(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    JsonBody(body): JsonBody,
+) -> ApiResult {
+    admin_only(&user)?;
+    let group = store_by_id(&state.db, &id).await?;
+    let flag = |key: &str| body.get(key).and_then(Value::as_bool).unwrap_or(false);
+    let text = |key: &str| optional_text(&body, key).map(|value| value.map(|text| text.trim().to_string()));
+    let enabled = flag("smtpEnabled");
+    let host = text("smtpHost")?;
+    let port = port_of(&body)?;
+    let sender_email = text("smtpSenderEmail")?;
+    let password = match optional_text(&body, "smtpPassword")? {
+        Some(password) => Some(crate::crypto::encrypt(&password, &state.config.encryption_key)),
+        None if flag("clearPassword") => None,
+        None => group.smtp_password.clone(),
+    };
+    if let Some(email) = sender_email.as_deref().filter(|email| !is_email(email)) {
+        return Err(AppError::bad_request(&format!("Adresse d'expédition invalide : {email}")));
+    }
+    if enabled {
+        let mut missing = Vec::new();
+        if host.is_none() {
+            missing.push("serveur SMTP");
+        }
+        if port.is_none() {
+            missing.push("port");
+        }
+        if sender_email.is_none() {
+            missing.push("adresse d'expédition");
+        }
+        if !missing.is_empty() {
+            return Err(AppError::bad_request(&format!(
+                "Compte de {} incomplet : {}",
+                group.name,
+                missing.join(", ")
+            )));
+        }
+    }
+    sqlx::query(
+        "UPDATE groups SET smtp_enabled = $2, smtp_host = $3, smtp_port = $4, smtp_secure = $5,
+                smtp_user = $6, smtp_password = $7, smtp_sender_email = $8, smtp_sender_name = $9,
+                updated_at = CURRENT_TIMESTAMP
+          WHERE id = $1",
+    )
+    .bind(group.id)
+    .bind(enabled)
+    .bind(host)
+    .bind(port)
+    .bind(flag("smtpSecure"))
+    .bind(text("smtpUser")?)
+    .bind(password)
+    .bind(sender_email)
+    .bind(text("smtpSenderName")?)
+    .execute(&state.db)
+    .await
+    .or_500("Enregistrement du compte du magasin impossible")?;
+    let saved = store_by_id(&state.db, &group.id.to_string()).await?;
+    Ok(Json(json!({ "success": true, "store": store_json(&saved) })).into_response())
+}
+
+/// Mail d'exemple envoyé avec le compte que le magasin utilise vraiment : le sien
+/// s'il est activé, sinon le compte général
+async fn send_store_test(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    JsonBody(body): JsonBody,
+) -> ApiResult {
+    admin_only(&user)?;
+    let to = body
+        .get("to")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|to| is_email(to))
+        .ok_or_else(|| AppError::bad_request("Adresse de destination invalide"))?
+        .to_string();
+    let group = store_by_id(&state.db, &id).await?;
+    let settings = load(&state.db).await.or_500("Lecture des paramètres de mail impossible")?;
+    let account = account_for_group(&group, settings.as_ref()).map_err(|message| AppError::bad_request(&message))?;
+    let mut store = StoreSignature::of_group(&group);
+    store.email = account.sender_email.clone();
+    let delivery = sample_delivery(DocumentRequest::Invoice, Some(group.name.clone()));
+    let user_name = super::reconciliation::display_name(&user);
+    let content = settings.as_ref().map(MailSettingsRow::content);
+    let mut composed = mail_templates::compose(&ComposeInput {
+        delivery: &delivery,
+        settings: content.as_ref(),
+        store: &store,
+        store_logo: group.logo.as_deref(),
+        user_name: &user_name,
+        inline_images: true,
+    });
+    composed.subject = format!("[Test {}] {}", group.name, composed.subject);
+    mail::send_composed(&account, &composed, &to, &state.config.encryption_key)
+        .await
+        .map_err(|message| AppError::bad_request(&format!("Envoi impossible : {message}")))?;
+    let which = if group.smtp_enabled == Some(true) {
+        "compte du magasin"
+    } else {
+        "compte général"
+    };
+    Ok(Json(json!({
+        "success": true,
+        "message": format!(
+            "Mail de test envoyé à {to} depuis {} ({which})",
+            account.sender_email.as_deref().unwrap_or_default()
+        ),
+    }))
+    .into_response())
+}
+
+#[cfg(test)]
+mod store_account_tests {
+    use super::*;
+
+    #[test]
+    fn adresse_d_expedition() {
+        assert!(is_email("frouard@magasin.fr"));
+        assert!(!is_email("frouard@magasin"));
+        assert!(!is_email("@magasin.fr"));
+        assert!(!is_email("frouard magasin@x.fr"));
+    }
+
+    #[test]
+    fn port_facultatif() {
+        assert_eq!(port_of(&json!({})).unwrap(), None);
+        assert_eq!(port_of(&json!({ "smtpPort": "" })).unwrap(), None);
+        assert_eq!(port_of(&json!({ "smtpPort": "465" })).unwrap(), Some(465));
+        assert_eq!(port_of(&json!({ "smtpPort": 587 })).unwrap(), Some(587));
+        assert!(port_of(&json!({ "smtpPort": 70000 })).is_err());
+    }
 }
