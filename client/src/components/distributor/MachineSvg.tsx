@@ -1,4 +1,4 @@
-// Schéma SVG de la machine : étages de casiers (spirales) + réserve de chaque étage.
+// Schéma SVG de la machine : étages de casiers (spirales) + stock de chaque étage.
 // Mis en page au pixel près à partir de la taille réelle du conteneur.
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
@@ -106,7 +106,7 @@ export default function MachineSvg({
         move(row, col - 1);
         break;
       case "ArrowDown":
-        // Réserve : rester dans la colonne réserve même si l'étage suivant a moins de casiers
+        // Stock : rester dans la colonne stock même si l'étage suivant a moins de casiers
         move(row + 1, target.type === "reserve" ? Infinity : col);
         break;
       case "ArrowUp":
@@ -276,7 +276,7 @@ export default function MachineSvg({
     const target: MachineTarget = { type: "reserve", shelf };
     const isSelected = sameTarget(selected, target);
     const value = stock[shelf] ?? 0;
-    const label = reserveW >= 64 ? "Réserve" : "Rés.";
+    const label = "Stock";
     const big = clamp(rowH * 0.34, 12, 22);
     return (
       <g
@@ -287,13 +287,13 @@ export default function MachineSvg({
         role={readOnly ? undefined : "button"}
         tabIndex={readOnly ? undefined : isSelected ? 0 : -1}
         aria-pressed={readOnly ? undefined : isSelected}
-        aria-label={`Réserve de l'étage ${shelf} : ${value}`}
+        aria-label={`Stock de l'étage ${shelf} : ${value}`}
         onClick={readOnly ? undefined : () => onSelect?.(target)}
         onFocus={readOnly || isSelected ? undefined : () => onSelect?.(target)}
         onKeyDown={readOnly ? undefined : (event) => onKeyDown(event, target, row, col)}
         className={cn("outline-none", !readOnly && "cursor-pointer [&:hover>rect.cell]:stroke-blue-400")}
       >
-        <title>{`Réserve de l'étage ${shelf} : ${value}`}</title>
+        <title>{`Stock de l'étage ${shelf} : ${value}`}</title>
         <rect
           className="cell"
           x={reserveX}
@@ -377,7 +377,7 @@ export default function MachineSvg({
                   {inMachine}
                 </tspan>
                 {`/${capacityTotal}${width >= 400 ? " en machine" : ""}`}
-                {` · ${width >= 330 ? "réserve" : "rés."} `}
+                {" · stock "}
                 <tspan fontWeight={700} fill="#ffffff">
                   {reserveTotal}
                 </tspan>
@@ -385,7 +385,7 @@ export default function MachineSvg({
               </text>
             </>
           )}
-          {/* Séparation casiers / réserves */}
+          {/* Séparation casiers / stock */}
           <line
             x1={reserveX - gap / 2}
             x2={reserveX - gap / 2}

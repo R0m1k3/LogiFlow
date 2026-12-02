@@ -1,4 +1,4 @@
-// Saisie d'un casier ou de la réserve d'un étage (colonne de droite ou barre du bas sur téléphone)
+// Saisie d'un casier ou du stock d'un étage (colonne de droite ou barre du bas sur téléphone)
 import { ChevronLeft, ChevronRight, Minus, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { type MachineTarget, type Slot, KIND_LABELS, KIND_SWATCH } from "./types";
@@ -20,7 +20,7 @@ const squareButton =
 export default function SlotEditor({ target, slot, value, onChange, onPrev, onNext, onClose, compact = false }: SlotEditorProps) {
   const capacity = target.type === "slot" ? slot?.capacity ?? 0 : undefined;
   const full = capacity !== undefined && value >= capacity;
-  const title = target.type === "slot" ? `Casier ${target.code}` : `Réserve, étage ${target.shelf}`;
+  const title = target.type === "slot" ? `Casier ${target.code}` : `Stock, étage ${target.shelf}`;
   const subtitle =
     target.type === "slot" && slot
       ? `${slot.product} · ${capacity} max`
@@ -82,7 +82,7 @@ export default function SlotEditor({ target, slot, value, onChange, onPrev, onNe
               compact ? "h-11" : "h-12",
               capacity !== undefined && "pr-9",
             )}
-            aria-label={target.type === "slot" ? `Unités dans le casier ${target.code}` : `Réserve de l'étage ${target.shelf}`}
+            aria-label={target.type === "slot" ? `Unités dans le casier ${target.code}` : `Stock de l'étage ${target.shelf}`}
           />
           {capacity !== undefined && (
             <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-sm text-gray-500 tabular-nums" aria-hidden>

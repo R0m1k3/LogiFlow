@@ -387,7 +387,7 @@ function InventoryForm({ machine, canSend }: { machine: Machine; canSend: boolea
           </li>
         ))}
         <li className="flex items-center justify-between border-t border-gray-100 pt-1.5">
-          <span className="text-gray-700">Stock en réserve</span>
+          <span className="text-gray-700">Stock restant</span>
           <span className="tabular-nums font-medium text-gray-900">{reserve}</span>
         </li>
       </ul>
@@ -633,7 +633,7 @@ function HistoryList({ machine, canSend }: { machine: Machine; canSend: boolean 
                 <p className="font-medium text-gray-900 first-letter:uppercase">{formatDate(item.createdAt)}</p>
                 <p className="text-sm text-gray-600">
                   {item.createdByName ?? "—"} · <span className="tabular-nums">{units} / {capacity}</span> en machine ·
-                  réserve <span className="tabular-nums">{reserve}</span>
+                  stock <span className="tabular-nums">{reserve}</span>
                 </p>
               </div>
               {item.status === "sent" ? (

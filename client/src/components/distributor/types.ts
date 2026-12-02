@@ -79,7 +79,7 @@ export const KIND_FILL: Record<SlotKind, string> = {
   other: "#0284c7",
 };
 
-/** Élément de la machine qu'on peut sélectionner : un casier ou la réserve d'un étage */
+/** Élément de la machine qu'on peut sélectionner : un casier ou le stock d'un étage */
 export type MachineTarget = { type: "slot"; code: string } | { type: "reserve"; shelf: number };
 
 export function sameTarget(a: MachineTarget | null | undefined, b: MachineTarget | null | undefined): boolean {
@@ -87,7 +87,7 @@ export function sameTarget(a: MachineTarget | null | undefined, b: MachineTarget
   return a.type === "slot" ? b.type === "slot" && a.code === b.code : b.type === "reserve" && a.shelf === b.shelf;
 }
 
-/** Ordre de lecture de la machine : étage par étage, casiers puis réserve */
+/** Ordre de lecture de la machine : étage par étage, casiers puis stock */
 export function machineOrder(slots: Slot[]): MachineTarget[][] {
   return shelvesOf(slots).map((shelf) => [
     ...slots.filter((slot) => slot.shelf === shelf).map((slot): MachineTarget => ({ type: "slot", code: slot.code })),
