@@ -283,6 +283,18 @@ pub async fn send_composed(
     to: &str,
     encryption_key: &str,
 ) -> Result<String, String> {
+    send_composed_with_cc(account, mail, to, None, encryption_key).await
+}
+
+/// send_composed avec une copie (Cc) facultative : une ou plusieurs adresses
+/// séparées par des virgules
+pub async fn send_composed_with_cc(
+    account: &SmtpAccount,
+    mail: &Composed,
+    to: &str,
+    cc: Option<&str>,
+    encryption_key: &str,
+) -> Result<String, String> {
     let (transport, host, port) = transport(account, encryption_key)?;
     let sender_email = crate::js::trim(account.sender_email.as_deref().unwrap_or_default()).to_string();
     let sender_name = account
@@ -297,6 +309,10 @@ pub async fn send_composed(
     );
     let reply_to = Mailbox::new(None, sender_email.parse().map_err(invalid)?);
     let to: Mailboxes = crate::js::trim(to).parse().map_err(invalid)?;
+    let cc: Option<Mailboxes> = match cc.map(crate::js::trim).filter(|cc| !cc.is_empty()) {
+        Some(cc) => Some(cc.parse().map_err(invalid)?),
+        None => None,
+    };
 
     let html_part = SinglePart::html(mail.html.clone());
     let text_part = SinglePart::plain(mail.text.clone());
@@ -318,9 +334,11 @@ pub async fn send_composed(
         MultiPart::alternative().singlepart(text_part).multipart(related)
     };
     let id = message_id(&sender_email);
-    let message = Message::builder()
-        .from(from)
-        .mailbox(header::To::from(to))
+    let mut builder = Message::builder().from(from).mailbox(header::To::from(to));
+    if let Some(cc) = cc {
+        builder = builder.mailbox(header::Cc::from(cc));
+    }
+    let message = builder
         .reply_to(reply_to)
         .subject(mail.subject.clone())
         .message_id(Some(id.clone()))

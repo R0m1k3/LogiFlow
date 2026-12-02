@@ -14,7 +14,8 @@ export type Module =
   | 'customer-orders' 
   | 'dlc' 
   | 'tasks'
-  | 'avoir';
+  | 'avoir'
+  | 'distributor';
 
 // Matrice rôle × module dans permissions.json, lue aussi par le serveur Rust
 // (server-rs/src/access.rs). Résumé :
@@ -28,6 +29,7 @@ export type Module =
 // - dlc : admin/directeur tout, manager tout sauf supprimer, employé voit + crée
 // - tasks : admin/directeur tout, manager voit + crée + modifie + valide, employé voit
 // - avoir : admin/directeur tout, manager crée + voit, employé aucun accès
+// - distributor : tous les rôles voient et envoient l'inventaire, admin règle les machines
 const PERMISSIONS = PERMISSIONS_DATA as Record<Module, Record<Role, Permission[]>>;
 
 // Hook pour vérifier les permissions

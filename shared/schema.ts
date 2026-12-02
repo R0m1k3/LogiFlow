@@ -1041,6 +1041,39 @@ export const invoiceValidations = pgTable("invoice_validations", {
 
 export type InvoiceValidation = typeof invoiceValidations.$inferSelect;
 
+// Distributeurs (un par magasin) : casiers [{ code, shelf, product, kind, capacity }]
+export const distributorMachines = pgTable("distributor_machines", {
+  id: serial("id").primaryKey(),
+  groupId: integer("group_id").notNull().unique(),
+  name: varchar("name", { length: 100 }).notNull(),
+  recipientEmail: varchar("recipient_email", { length: 500 }).notNull(),
+  ccEmail: varchar("cc_email", { length: 500 }), // vide : adresse d'envoi
+  slots: jsonb("slots").notNull().default([]),
+  createdBy: varchar("created_by"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// Inventaires après réassort : copie figée des casiers avec les unités, réserve par étage
+export const distributorInventories = pgTable("distributor_inventories", {
+  id: serial("id").primaryKey(),
+  machineId: integer("machine_id").notNull(),
+  groupId: integer("group_id").notNull(),
+  lines: jsonb("lines").notNull(),
+  shelfStock: jsonb("shelf_stock").notNull().default([]),
+  note: text("note"),
+  sentTo: varchar("sent_to", { length: 500 }),
+  cc: varchar("cc", { length: 500 }),
+  subject: varchar("subject", { length: 500 }),
+  status: varchar("status", { length: 20 }).notNull().default("pending"), // 'pending' | 'sent' | 'failed'
+  errorMessage: text("error_message"),
+  messageId: varchar("message_id", { length: 255 }),
+  createdBy: varchar("created_by"),
+  createdByName: varchar("created_by_name", { length: 255 }),
+  createdAt: timestamp("created_at").defaultNow(),
+  sentAt: timestamp("sent_at"),
+});
+
 export const webhookBapConfig = pgTable("webhook_bap_config", {
   id: serial("id").primaryKey(),
   name: varchar("name", { length: 100 }).notNull().default("Configuration BAP"),

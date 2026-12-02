@@ -18,6 +18,7 @@ import {
   Store,
   Building2,
   Settings,
+  Grid3x3,
 } from "lucide-react";
 
 // Configuration unique du menu de navigation (docs/PLAN-OPTIMISATION-WEBUI.md, P1 § 2.1).
@@ -54,6 +55,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { path: "/dlc", label: "DLC", icon: CalendarClock, roles: ALL_ROLES },
       { path: "/customer-orders", label: "Commandes clients", icon: ShoppingCart, roles: ALL_ROLES },
       { path: "/sav", label: "SAV", icon: Wrench, roles: ALL_ROLES },
+      { path: "/distributeur", label: "Distributeur", icon: Grid3x3, roles: ALL_ROLES },
     ],
   },
   {

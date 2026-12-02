@@ -34,6 +34,7 @@ const Avoirs = lazy(() => import("@/pages/Avoirs"));
 const Analytics = lazy(() => import("@/pages/Analytics"));
 const PaymentSchedulePage = lazy(() => import("@/pages/PaymentSchedulePage"));
 const Contacts = lazy(() => import("@/pages/Contacts"));
+const Distributor = lazy(() => import("@/pages/Distributor"));
 
 // Pages mobiles chargées à la demande
 const MobileOrdersPage = lazy(() => import("@/pages/mobile/OrdersPage"));
@@ -74,6 +75,7 @@ const MobileFramedBLReconciliation = withMobileFrame(BLReconciliation);
 const MobileFramedUtilities = withMobileFrame(Utilities);
 const MobileFramedAnalytics = withMobileFrame(Analytics);
 const MobileFramedPaymentSchedule = withMobileFrame(PaymentSchedulePage);
+const MobileFramedDistributor = withMobileFrame(Distributor);
 const MobileFramedNotFound = withMobileFrame(NotFound);
 
 // Helper component to handle redirection
@@ -139,6 +141,7 @@ function RouterProduction() {
           <Route path="/publicities" component={MobilePublicitiesPage} />
           <Route path="/customer-orders" component={MobileCustomerOrdersPage} />
           <Route path="/dlc" component={MobileDlcPage} />
+          <Route path="/distributeur" component={MobileFramedDistributor} />
           <Route path="/utilities" component={MobileFramedUtilities} />
           <Route path="/sav" component={MobileSavPage} />
           <Route path="/avoirs" component={MobileAvoirsPage} />
@@ -174,6 +177,7 @@ function RouterProduction() {
         <Route path="/publicities" component={Publicities} />
         <Route path="/customer-orders" component={CustomerOrders} />
         <Route path="/dlc" component={DlcPage} />
+        <Route path="/distributeur" component={Distributor} />
         <Route path="/utilities" component={Utilities} />
         <Route path="/tasks" component={Tasks} />
         <Route path="/sav" component={SavTickets} />

@@ -401,10 +401,51 @@ pub fn compose(input: &ComposeInput) -> Composed {
     let vars = variables(delivery, store, user_name);
     let details = delivery_details(delivery);
 
+    let (signature_html, signature_text, images) = signature(settings, store, store_logo, &vars, inline_images);
+
+    let body_html = render_html(&template.body, &vars, &details);
+    let html = format!(
+        "<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222;line-height:1.5;\">\n{body_html}\n<div>{signature_html}</div>\n</div>"
+    );
+    let mut text = render_text(&template.body, &vars, &details);
+    if !signature_text.is_empty() {
+        text.push('\n');
+        text.push_str(&signature_text);
+    }
+    Composed {
+        subject: render_subject(&template.subject, &vars),
+        html,
+        text,
+        images,
+    }
+}
+
+/// Variables de la signature hors livraison (autres mails que ceux des fournisseurs)
+pub fn store_variables(store: &StoreSignature, user_name: &str) -> Vec<(&'static str, String)> {
+    let text = |value: &Option<String>| value.clone().unwrap_or_default();
+    vec![
+        ("magasin", text(&store.name).trim().to_string()),
+        ("utilisateur", user_name.to_string()),
+        ("adresse", text(&store.address)),
+        ("telephone", text(&store.phone)),
+        ("email", text(&store.email)),
+    ]
+}
+
+/// Signature du mail : celle des paramètres si elle est réglée, sinon celle du
+/// magasin. Rend (HTML, texte, images jointes) ; inline_images = false (aperçu) :
+/// images laissées en data URI
+pub fn signature(
+    settings: Option<&MailContentSettings>,
+    store: &StoreSignature,
+    store_logo: Option<&str>,
+    vars: &[(&str, String)],
+    inline_images: bool,
+) -> (String, String, Vec<InlineImage>) {
     let custom_signature = settings.and_then(|settings| filled(&settings.signature_html));
-    let (signature_html, signature_text, images) = match custom_signature {
+    match custom_signature {
         Some(signature) => {
-            let html = fill(&sanitize_signature(signature), &vars, true);
+            let html = fill(&sanitize_signature(signature), vars, true);
             let text = html_to_text(&html);
             if inline_images {
                 let (html, images) = extract_images(&html);
@@ -424,22 +465,6 @@ pub fn compose(input: &ComposeInput) -> Composed {
                 _ => (html, text, logo),
             }
         }
-    };
-
-    let body_html = render_html(&template.body, &vars, &details);
-    let html = format!(
-        "<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222;line-height:1.5;\">\n{body_html}\n<div>{signature_html}</div>\n</div>"
-    );
-    let mut text = render_text(&template.body, &vars, &details);
-    if !signature_text.is_empty() {
-        text.push('\n');
-        text.push_str(&signature_text);
-    }
-    Composed {
-        subject: render_subject(&template.subject, &vars),
-        html,
-        text,
-        images,
     }
 }
 

@@ -31,6 +31,7 @@ pub fn build(state: AppState) -> Router {
         // Lot 3
         .merge(tasks::routes())
         .merge(dlc::routes())
+        .merge(distributors::routes())
         .merge(customer_orders::routes())
         .merge(sav::routes())
         // Lot 4

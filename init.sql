@@ -474,6 +474,38 @@ CREATE TABLE IF NOT EXISTS "invoice_validations" (
 );
 CREATE INDEX IF NOT EXISTS idx_invoice_validations_group ON invoice_validations(group_id);
 
+-- Distributeurs (un par magasin) : casiers et inventaires envoyés après réassort
+CREATE TABLE IF NOT EXISTS "distributor_machines" (
+  "id" serial PRIMARY KEY NOT NULL,
+  "group_id" integer NOT NULL UNIQUE REFERENCES groups(id) ON DELETE CASCADE,
+  "name" varchar(100) NOT NULL,
+  "recipient_email" varchar(500) NOT NULL,
+  "cc_email" varchar(500),
+  "slots" jsonb NOT NULL DEFAULT '[]',
+  "created_by" varchar,
+  "created_at" timestamp DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamp DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS "distributor_inventories" (
+  "id" serial PRIMARY KEY NOT NULL,
+  "machine_id" integer NOT NULL REFERENCES distributor_machines(id) ON DELETE CASCADE,
+  "group_id" integer NOT NULL,
+  "lines" jsonb NOT NULL,
+  "shelf_stock" jsonb NOT NULL DEFAULT '[]',
+  "note" text,
+  "sent_to" varchar(500),
+  "cc" varchar(500),
+  "subject" varchar(500),
+  "status" varchar(20) NOT NULL DEFAULT 'pending',
+  "error_message" text,
+  "message_id" varchar(255),
+  "created_by" varchar,
+  "created_by_name" varchar(255),
+  "created_at" timestamp DEFAULT CURRENT_TIMESTAMP,
+  "sent_at" timestamp
+);
+CREATE INDEX IF NOT EXISTS idx_distributor_inventories_machine ON distributor_inventories(machine_id, created_at DESC);
+
 -- Clés de l'API externe de rapprochement (empreinte SHA-256, jamais la clé en clair)
 CREATE TABLE IF NOT EXISTS "external_api_keys" (
   "id" serial PRIMARY KEY NOT NULL,
