@@ -8,6 +8,7 @@ pub mod bap;
 pub mod contacts;
 pub mod customer_orders;
 pub mod deliveries;
+pub mod distributors;
 pub mod dlc;
 pub mod external_api;
 pub mod ffnancy;

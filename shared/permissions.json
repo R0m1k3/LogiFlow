@@ -203,5 +203,25 @@
       "create"
     ],
     "employee": []
+  },
+  "distributor": {
+    "admin": [
+      "view",
+      "create",
+      "edit",
+      "delete"
+    ],
+    "directeur": [
+      "view",
+      "create"
+    ],
+    "manager": [
+      "view",
+      "create"
+    ],
+    "employee": [
+      "view",
+      "create"
+    ]
   }
 }

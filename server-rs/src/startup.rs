@@ -166,6 +166,45 @@ const SCHEMA_STATEMENTS: &[(&str, &str)] = &[
          )",
     ),
     (
+        "distributeurs (réassort par casier)",
+        "CREATE TABLE IF NOT EXISTS distributor_machines (
+           id SERIAL PRIMARY KEY,
+           group_id INTEGER NOT NULL UNIQUE REFERENCES groups(id) ON DELETE CASCADE,
+           name VARCHAR(100) NOT NULL,
+           recipient_email VARCHAR(500) NOT NULL,
+           cc_email VARCHAR(500),
+           slots JSONB NOT NULL DEFAULT '[]',
+           created_by VARCHAR,
+           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+         )",
+    ),
+    (
+        "inventaires des distributeurs",
+        "CREATE TABLE IF NOT EXISTS distributor_inventories (
+           id SERIAL PRIMARY KEY,
+           machine_id INTEGER NOT NULL REFERENCES distributor_machines(id) ON DELETE CASCADE,
+           group_id INTEGER NOT NULL,
+           lines JSONB NOT NULL,
+           shelf_stock JSONB NOT NULL DEFAULT '[]',
+           note TEXT,
+           sent_to VARCHAR(500),
+           cc VARCHAR(500),
+           subject VARCHAR(500),
+           status VARCHAR(20) NOT NULL DEFAULT 'pending',
+           error_message TEXT,
+           message_id VARCHAR(255),
+           created_by VARCHAR,
+           created_by_name VARCHAR(255),
+           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+           sent_at TIMESTAMP
+         )",
+    ),
+    (
+        "index des inventaires de distributeur",
+        "CREATE INDEX IF NOT EXISTS idx_distributor_inventories_machine ON distributor_inventories(machine_id, created_at DESC)",
+    ),
+    (
         "sessions de connexion",
         "CREATE TABLE IF NOT EXISTS sessions (
            sid VARCHAR PRIMARY KEY,
