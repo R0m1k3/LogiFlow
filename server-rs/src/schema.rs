@@ -2234,11 +2234,13 @@ pub struct SupplierMailLogsRow {
     #[sqlx(try_from = "crate::db::AnyTimestampOpt")]
     #[serde(rename = "createdAt", serialize_with = "crate::json::ts_opt")]
     pub created_at: Option<NaiveDateTime>,
+    #[serde(rename = "documentType")]
+    pub document_type: Option<String>,
 }
 
 impl Table for SupplierMailLogsRow {
     const TABLE: &'static str = "supplier_mail_logs";
-    const COLUMNS: &'static str = "\"id\", \"delivery_id\", \"group_id\", \"supplier_id\", \"supplier_name\", \"sent_to\", \"subject\", \"status\", \"error_message\", \"message_id\", \"sent_by\", \"sent_by_name\", \"created_at\"";
+    const COLUMNS: &'static str = "\"id\", \"delivery_id\", \"group_id\", \"supplier_id\", \"supplier_name\", \"sent_to\", \"subject\", \"status\", \"error_message\", \"message_id\", \"sent_by\", \"sent_by_name\", \"created_at\", \"document_type\"";
     const FIELDS: &'static [Col] = &[
         Col {
             key: "id",
@@ -2305,6 +2307,11 @@ impl Table for SupplierMailLogsRow {
             column: "created_at",
             sql_type: "timestamp",
         },
+        Col {
+            key: "documentType",
+            column: "document_type",
+            sql_type: "text",
+        },
     ];
 }
 
@@ -2325,6 +2332,7 @@ impl SupplierMailLogsRow {
             Field::string("sentBy"),
             Field::string("sentByName").max_len(255).nullable().optional(),
             Field::date("createdAt").nullable().optional(),
+            Field::string("documentType").max_len(20).nullable().optional(),
         ])
     }
 }

@@ -188,6 +188,8 @@ export default function BLReconciliation() {
 
   // Type de document demandé, déduit de l'objet du mail journalisé
   const mailRequestLabel = (log: any): string => {
+    if (log?.documentType === 'invoice') return 'Demande de facture';
+    if (log?.documentType === 'bl') return 'Demande de BL';
     const subject: string = log?.subject || '';
     if (subject.startsWith('Demande de facture (PDF) -')) return 'Demande de facture';
     if (subject.startsWith('Demande de BL (Excel) -')) return 'Demande de BL';

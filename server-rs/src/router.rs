@@ -37,6 +37,7 @@ pub fn build(state: AppState) -> Router {
         .merge(orders::routes())
         .merge(deliveries::routes())
         .merge(reconciliation::routes())
+        .merge(mail_settings::routes())
         .merge(avoirs::routes())
         .merge(payment_schedule::routes())
         .merge(nocodb_config::routes())

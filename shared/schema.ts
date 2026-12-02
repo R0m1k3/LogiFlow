@@ -1000,6 +1000,28 @@ export const supplierMailLogs = pgTable("supplier_mail_logs", {
   sentBy: varchar("sent_by").notNull(), // id utilisateur
   sentByName: varchar("sent_by_name", { length: 255 }), // nom lisible, figé
   createdAt: timestamp("created_at").defaultNow(),
+  documentType: varchar("document_type", { length: 20 }), // 'invoice' | 'bl' | 'either'
+});
+
+// Paramètres des mails fournisseurs (une seule ligne, id = 1) : compte d'envoi par
+// défaut, modèles « facture » et « BL », signature HTML (images en data URI)
+export const supplierMailSettings = pgTable("supplier_mail_settings", {
+  id: integer("id").primaryKey().default(1),
+  smtpEnabled: boolean("smtp_enabled").notNull().default(false),
+  smtpHost: varchar("smtp_host", { length: 255 }),
+  smtpPort: integer("smtp_port"),
+  smtpSecure: boolean("smtp_secure").notNull().default(false),
+  smtpUser: varchar("smtp_user", { length: 255 }),
+  smtpPassword: varchar("smtp_password", { length: 512 }), // chiffré
+  smtpSenderEmail: varchar("smtp_sender_email", { length: 255 }),
+  smtpSenderName: varchar("smtp_sender_name", { length: 255 }),
+  invoiceSubject: text("invoice_subject"),
+  invoiceBody: text("invoice_body"),
+  blSubject: text("bl_subject"),
+  blBody: text("bl_body"),
+  signatureHtml: text("signature_html"),
+  updatedBy: varchar("updated_by"),
+  updatedAt: timestamp("updated_at").defaultNow(),
 });
 
 // Validations de facture gardées dans LogiFlow, hors NocoDB : envoi réussi au

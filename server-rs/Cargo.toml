@@ -38,6 +38,7 @@ tower-http = { version = "0.6", features = ["compression-gzip", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
+ammonia = "4.2.5"
 
 [profile.release]
 codegen-units = 4

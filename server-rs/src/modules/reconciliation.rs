@@ -88,7 +88,7 @@ fn comment_schema() -> Object {
 
 /// Hors admin, l'utilisateur doit appartenir au magasin
 /// Nom lisible de l'utilisateur : prénom nom, sinon identifiant de connexion, sinon id
-fn display_name(user: &CurrentUser) -> String {
+pub(crate) fn display_name(user: &CurrentUser) -> String {
     let account = &user.user;
     let name = [account.first_name.as_deref(), account.last_name.as_deref()]
         .into_iter()
@@ -459,25 +459,16 @@ async fn send_supplier_mail(
         )));
     }
 
-    // Configuration SMTP du magasin (mot de passe chiffré : lu ici seulement)
+    // Compte d'envoi : fiche du magasin si son SMTP est activé, sinon Paramètres > Mails fournisseurs
     let group: GroupsRow = db::find_by_id(&state.db, delivery.group_id)
         .await
         .map_err(|error| mail_failure(&nocodb::database_message(&error)))?
         .ok_or_else(|| AppError::not_found("Magasin de la livraison introuvable"))?;
-    if group.smtp_enabled != Some(true) {
-        return Err(AppError::bad_request(&format!(
-            "L'envoi de mails n'est pas activé pour le magasin {}. Renseignez la configuration SMTP sur sa fiche.",
-            group.name
-        )));
-    }
-    let missing = mail::missing_smtp_fields(&group);
-    if !missing.is_empty() {
-        return Err(AppError::bad_request(&format!(
-            "Configuration SMTP incomplète pour {} : {}",
-            group.name,
-            missing.join(", ")
-        )));
-    }
+    let settings = crate::modules::mail_settings::load(&state.db)
+        .await
+        .map_err(|error| mail_failure(&nocodb::database_message(&error)))?;
+    let smtp = crate::modules::mail_settings::account_for_group(&group, settings.as_ref())
+        .map_err(|message| AppError::bad_request(&message))?;
 
     // Tentative journalisée, réussie ou non ; un échec du journal n'annule pas l'envoi
     let account = &user.user;
@@ -486,14 +477,19 @@ async fn send_supplier_mail(
         document,
         ..delivery.mail_delivery()
     };
+    let mut store = mail::StoreSignature::of_group(&group);
+    store.email = smtp.sender_email.clone();
+    let content = settings.as_ref().map(|settings| settings.content());
+    let composed = crate::services::mail_templates::compose(&crate::services::mail_templates::ComposeInput {
+        delivery: &mail_delivery,
+        settings: content.as_ref(),
+        store: &store,
+        store_logo: group.logo.as_deref(),
+        user_name: &sender_name,
+        inline_images: true,
+    });
     let supplier_name = delivery.supplier_name.clone().filter(|name| !name.is_empty());
-    let sent = mail::send_supplier_document_request(
-        &group,
-        &mail_delivery,
-        &supplier_email,
-        &state.config.encryption_key,
-    )
-    .await;
+    let sent = mail::send_composed(&smtp, &composed, &supplier_email, &state.config.encryption_key).await;
 
     let (status, message_id, error_message) = match &sent {
         Ok(message_id) => ("sent", Some(message_id.clone()), None),
@@ -506,12 +502,13 @@ async fn send_supplier_mail(
         supplier_id: Some(delivery.supplier_id),
         supplier_name: supplier_name.clone(),
         sent_to: supplier_email.clone(),
-        subject: mail::subject(&mail_delivery),
+        subject: composed.subject.clone(),
         status,
         error_message,
         message_id,
         sent_by: account.id.clone(),
         sent_by_name: sender_name,
+        document_type: document.code(),
     };
     if let Err(error) = mail::record_mail_log(&state.db, &entry).await {
         tracing::error!(%error, "historisation du mail fournisseur impossible");
