@@ -6,36 +6,39 @@ import {
   AlertTriangle,
   CheckCircle2,
   History,
+  ListChecks,
   Loader2,
   Mail,
-  Minus,
-  Plus,
   RotateCcw,
   Send,
   Settings2,
   Grid3x3,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useToast } from "@/hooks/use-toast";
 import { useStore } from "@/contexts/StoreContext";
-import { usePhoneMode } from "@/hooks/use-phone-mode";
 import { apiRequest } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 import DistributorSettings from "@/components/distributor/DistributorSettings";
+import MachineSvg from "@/components/distributor/MachineSvg";
+import SlotEditor from "@/components/distributor/SlotEditor";
+import { useFitHeight } from "@/components/distributor/useFitHeight";
 import {
   type Inventory,
   type Machine,
+  type MachineTarget,
   type MachinesResponse,
-  KIND_LABELS,
   KIND_SWATCH,
   errorMessage,
+  machineOrder,
+  sameTarget,
   shelvesOf,
 } from "@/components/distributor/types";
 
@@ -52,6 +55,9 @@ interface Preview {
   cc: string | null;
   from: string | null;
 }
+
+// Hauteur de la barre du bas (téléphone) : saisie du casier touché ou envoi
+const PANEL_HEIGHT = 168;
 
 const draftKey = (machineId: number) => `logiflow-distributor-draft-${machineId}`;
 
@@ -111,65 +117,56 @@ export default function Distributor() {
     : stores.filter((store) => machines.some((m) => m.groupId === store.id));
 
   return (
-    <div className="p-1 sm:p-6 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-semibold text-gray-900 flex items-center">
-            <Grid3x3 className="w-6 h-6 mr-3 text-blue-600" aria-hidden />
-            Distributeur
-          </h2>
-          <p className="text-gray-600 mt-1">
-            {machine
-              ? `${machine.name} · inventaire après réassort, envoyé à ${machine.recipientEmail}`
-              : "Inventaire après réassort, casier par casier"}
-          </p>
-        </div>
-        {storeChoices.length > 1 && (
-          <div className="sm:w-60">
-            <Label htmlFor="distributor-store" className="sr-only">
-              Magasin
-            </Label>
-            <Select value={groupId ? String(groupId) : undefined} onValueChange={(value) => setGroupId(Number(value))}>
-              <SelectTrigger id="distributor-store" className="bg-white">
-                <SelectValue placeholder="Magasin" />
-              </SelectTrigger>
-              <SelectContent>
-                {storeChoices.map((store) => (
-                  <SelectItem key={store.id} value={String(store.id)}>
-                    {store.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-      </div>
-
+    <div className="space-y-3">
       {isLoading ? (
         <div className="flex items-center justify-center py-16 text-gray-500">
           <Loader2 className="w-5 h-5 mr-2 animate-spin" aria-hidden />
           Chargement…
         </div>
       ) : (
-        <Tabs defaultValue="inventory" className="space-y-6">
-          <TabsList>
-            <TabsTrigger value="inventory" className="gap-2">
-              <Grid3x3 className="w-4 h-4" aria-hidden />
-              Inventaire
-            </TabsTrigger>
-            <TabsTrigger value="history" className="gap-2" disabled={!machine}>
-              <History className="w-4 h-4" aria-hidden />
-              Historique
-            </TabsTrigger>
-            {data?.canManage && (
-              <TabsTrigger value="settings" className="gap-2">
-                <Settings2 className="w-4 h-4" aria-hidden />
-                Réglages
+        <Tabs defaultValue="inventory" className="space-y-3">
+          <div className="flex flex-wrap items-center gap-x-2 sm:gap-x-4 gap-y-2">
+            <h2 className="text-lg sm:text-xl font-semibold text-gray-900 flex items-center">
+              <Grid3x3 className="hidden sm:block w-5 h-5 mr-2 text-blue-600" aria-hidden />
+              Distributeur
+            </h2>
+            <TabsList className="h-9">
+              <TabsTrigger value="inventory" className="gap-2 px-2.5 sm:px-3" aria-label="Inventaire">
+                <Grid3x3 className="w-4 h-4" aria-hidden />
+                <span className="hidden sm:inline">Inventaire</span>
               </TabsTrigger>
+              <TabsTrigger value="history" className="gap-2 px-2.5 sm:px-3" disabled={!machine} aria-label="Historique">
+                <History className="w-4 h-4" aria-hidden />
+                <span className="hidden sm:inline">Historique</span>
+              </TabsTrigger>
+              {data?.canManage && (
+                <TabsTrigger value="settings" className="gap-2 px-2.5 sm:px-3" aria-label="Réglages">
+                  <Settings2 className="w-4 h-4" aria-hidden />
+                  <span className="hidden sm:inline">Réglages</span>
+                </TabsTrigger>
+              )}
+            </TabsList>
+            {storeChoices.length > 1 && (
+              <div className="ml-auto w-28 sm:w-56">
+                <Label htmlFor="distributor-store" className="sr-only">
+                  Magasin
+                </Label>
+                <Select value={groupId ? String(groupId) : undefined} onValueChange={(value) => setGroupId(Number(value))}>
+                  <SelectTrigger id="distributor-store" className="bg-white h-9 text-sm">
+                    <SelectValue placeholder="Magasin" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {storeChoices.map((store) => (
+                      <SelectItem key={store.id} value={String(store.id)}>
+                        {store.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             )}
-          </TabsList>
-
-          <TabsContent value="inventory">
+          </div>
+          <TabsContent value="inventory" className="mt-0">
             {machine ? (
               <InventoryForm key={machine.id} machine={machine} canSend={data?.canSend ?? false} />
             ) : (
@@ -217,10 +214,23 @@ function NoMachine({ canManage, storeName }: { canManage: boolean; storeName?: s
 
 // ---------- Saisie ----------
 
+function useWide() {
+  const query = "(min-width: 1024px)";
+  const [wide, setWide] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const update = () => setWide(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  return wide;
+}
+
 function InventoryForm({ machine, canSend }: { machine: Machine; canSend: boolean }) {
   const { toast } = useToast();
-  const { isPhoneMode } = usePhoneMode();
   const queryClient = useQueryClient();
+  const wide = useWide();
   const historyKey = [`/api/distributors/${machine.id}/inventories`];
   const { data: history, isLoading: historyLoading } = useQuery<Inventory[]>({ queryKey: historyKey });
   const last = history?.[0];
@@ -241,7 +251,16 @@ function InventoryForm({ machine, canSend }: { machine: Machine; canSend: boolea
   };
 
   const shelves = useMemo(() => shelvesOf(machine.slots), [machine.slots]);
+  const order = useMemo(() => machineOrder(machine.slots).flat(), [machine.slots]);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+
+  // Grand écran : un élément toujours sélectionné ; téléphone : la saisie s'ouvre au toucher
+  const [selected, setSelected] = useState<MachineTarget | null>(null);
+  const current: MachineTarget | null = selected ?? (wide ? order[0] ?? null : null);
+
+  // Le schéma prend toute la hauteur libre ; sur téléphone on garde la place de la barre du bas
+  const [fitHeight, machineRef] = useFitHeight(wide ? 0 : PANEL_HEIGHT + 8, wide ? 360 : 220);
 
   const payload = () => ({
     lines: machine.slots.map((slot) => ({ code: slot.code, units: draft?.units[slot.code] ?? 0 })),
@@ -284,10 +303,22 @@ function InventoryForm({ machine, canSend }: { machine: Machine; canSend: boolea
     );
   }
 
-  const setUnits = (code: string, value: number, capacity: number) =>
-    update({ ...draft, units: { ...draft.units, [code]: Math.max(0, Math.min(capacity, Math.round(value) || 0)) } });
-  const setStock = (shelf: number, value: number) =>
-    update({ ...draft, stock: { ...draft.stock, [shelf]: Math.max(0, Math.round(value) || 0) } });
+  const slotOf = (code: string) => machine.slots.find((slot) => slot.code === code);
+  const valueOf = (target: MachineTarget) =>
+    target.type === "slot" ? draft.units[target.code] ?? 0 : draft.stock[target.shelf] ?? 0;
+  const setValue = (target: MachineTarget, value: number) => {
+    if (target.type === "slot") {
+      const capacity = slotOf(target.code)?.capacity ?? 0;
+      update({ ...draft, units: { ...draft.units, [target.code]: Math.max(0, Math.min(capacity, Math.round(value) || 0)) } });
+    } else {
+      update({ ...draft, stock: { ...draft.stock, [target.shelf]: Math.max(0, Math.round(value) || 0) } });
+    }
+  };
+  const step = (delta: number) => {
+    if (!current) return;
+    const index = order.findIndex((target) => sameTarget(target, current));
+    setSelected(order[(index + delta + order.length) % order.length]);
+  };
   const fillAll = () =>
     update({ ...draft, units: Object.fromEntries(machine.slots.map((slot) => [slot.code, slot.capacity])) });
   const restart = () => {
@@ -312,7 +343,13 @@ function InventoryForm({ machine, canSend }: { machine: Machine; canSend: boolea
     entry.capacity += slot.capacity;
   }
 
-  const sendBar = (
+  const draftStatus = fromDraft
+    ? "Brouillon gardé sur cet appareil"
+    : last
+      ? `Repris du dernier envoi (${format(new Date(last.createdAt ?? Date.now()), "d MMM", { locale: fr })})`
+      : "Premier inventaire";
+
+  const sendButton = (
     <Button
       className="w-full h-12 text-base bg-primary hover:bg-blue-700 text-white"
       onClick={() => previewMutation.mutate()}
@@ -323,138 +360,173 @@ function InventoryForm({ machine, canSend }: { machine: Machine; canSend: boolea
       ) : (
         <Mail className="w-4 h-4 mr-2" aria-hidden />
       )}
-      Vérifier le mail et envoyer
+      {wide ? "Vérifier le mail et envoyer" : "Vérifier et envoyer"}
     </Button>
   );
 
+  const fillAllButton = (
+    <Button variant="outline" size="sm" className="h-8" onClick={fillAll} disabled={notFull.length === 0}>
+      <CheckCircle2 className="w-4 h-4 mr-1.5 text-green-600" aria-hidden />
+      Tout plein
+    </Button>
+  );
+
+  const recap = (
+    <div className="space-y-3">
+      <ul className="space-y-1.5 text-sm">
+        {summary.map((item) => (
+          <li key={item.product} className="flex items-center justify-between gap-3">
+            <span className="flex items-center gap-2 min-w-0">
+              <span className={cn("w-2.5 h-2.5 rounded-full shrink-0", KIND_SWATCH[item.kind])} aria-hidden />
+              <span className="truncate text-gray-700">{item.product}</span>
+            </span>
+            <span className="tabular-nums text-gray-900 font-medium">
+              {item.units}
+              <span className="text-gray-500 font-normal"> / {item.capacity}</span>
+            </span>
+          </li>
+        ))}
+        <li className="flex items-center justify-between border-t border-gray-100 pt-1.5">
+          <span className="text-gray-700">Stock restant</span>
+          <span className="tabular-nums font-medium text-gray-900">{reserve}</span>
+        </li>
+      </ul>
+      {notFull.length > 0 ? (
+        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+          {notFull.length} casier{notFull.length > 1 ? "s" : ""} pas plein{notFull.length > 1 ? "s" : ""}
+          {empty.length > 0 && `, dont ${empty.length} vide${empty.length > 1 ? "s" : ""}`} :{" "}
+          <span className="tabular-nums">{notFull.map((slot) => slot.code).join(", ")}</span>
+        </p>
+      ) : (
+        <p className="text-sm text-green-800 bg-green-50 border border-green-200 rounded-md px-3 py-2">
+          Tous les casiers sont pleins.
+        </p>
+      )}
+    </div>
+  );
+
+  const note = (
+    <div className="space-y-1.5">
+      <Label htmlFor="distributor-note">Remarque (facultatif)</Label>
+      <Textarea
+        id="distributor-note"
+        value={draft.note}
+        onChange={(event) => update({ ...draft, note: event.target.value })}
+        placeholder="Ex. : spirale 101 bloquée, colis incomplet…"
+        rows={2}
+        maxLength={2000}
+      />
+    </div>
+  );
+
+  const editor = current && (
+    <SlotEditor
+      target={current}
+      slot={current.type === "slot" ? slotOf(current.code) : undefined}
+      value={valueOf(current)}
+      onChange={(value) => setValue(current, value)}
+      onPrev={() => step(-1)}
+      onNext={() => step(1)}
+      onClose={wide ? undefined : () => setSelected(null)}
+      compact={!wide}
+    />
+  );
+
+  const machineView = (
+    <MachineSvg
+      name={machine.name}
+      slots={machine.slots}
+      units={draft.units}
+      stock={draft.stock}
+      selected={current}
+      onSelect={setSelected}
+      onStep={(target, delta) => setValue(target, valueOf(target) + delta)}
+      onFill={(target) => target.type === "slot" && setValue(target, slotOf(target.code)?.capacity ?? 0)}
+      style={{ height: fitHeight }}
+    />
+  );
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] gap-6 items-start">
-      <section aria-label="Casiers de la machine" className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={fillAll}>
-            <CheckCircle2 className="w-4 h-4 mr-2 text-green-600" aria-hidden />
-            Tout plein
-          </Button>
+    <div className="space-y-2">
+      {/* Actions rapides (les totaux sont dans le bandeau de la machine) */}
+      {wide && (
+        <div className="flex items-center justify-end gap-2">
+          <span className="text-xs text-gray-500 mr-auto">{draftStatus}</span>
           {(fromDraft || !last) && (
-            <Button variant="outline" size="sm" onClick={restart} disabled={!fromDraft}>
-              <RotateCcw className="w-4 h-4 mr-2" aria-hidden />
+            <Button variant="outline" size="sm" className="h-8" onClick={restart} disabled={!fromDraft}>
+              <RotateCcw className="w-4 h-4 mr-1.5" aria-hidden />
               {last ? "Repartir du dernier envoi" : "Tout effacer"}
             </Button>
           )}
-          <p className="text-sm text-gray-500 ml-auto">
-            {fromDraft
-              ? "Brouillon en cours, gardé sur cet appareil"
-              : last
-                ? `Repris du dernier inventaire (${format(new Date(last.createdAt ?? Date.now()), "d MMM", { locale: fr })})`
-                : "Premier inventaire"}
-          </p>
+          {fillAllButton}
         </div>
+      )}
 
-        <div className="rounded-xl border border-gray-200 bg-gray-50 p-2 sm:p-3 space-y-2">
-          {shelves.map((shelf) => {
-            const slots = machine.slots.filter((slot) => slot.shelf === shelf);
-            return (
-              <div
-                key={shelf}
-                className="grid grid-cols-[repeat(3,minmax(0,1fr))] sm:grid-cols-[3.5rem_repeat(3,minmax(0,1fr))_6.5rem] gap-2 items-stretch"
-              >
-                <div className="hidden sm:flex flex-col justify-center text-xs text-gray-500">
-                  <span className="font-medium text-gray-700">Étage</span>
-                  <span className="text-lg font-semibold text-gray-900 tabular-nums leading-none">{shelf}</span>
+      {wide ? (
+        <div className="flex gap-5 items-start">
+          <div ref={machineRef} className="min-w-0 flex-1" style={{ maxWidth: Math.round(fitHeight * 1.05) }}>
+            {machineView}
+          </div>
+          <aside className="w-80 2xl:w-96 shrink-0 flex flex-col gap-3" style={{ height: fitHeight }} aria-label="Saisie et envoi">
+            <div className="rounded-xl border border-gray-200 bg-white p-4 shrink-0">{editor}</div>
+            <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-3 flex-1 min-h-0 overflow-y-auto">
+              <h3 className="font-semibold text-gray-900">Récapitulatif</h3>
+              {recap}
+              {note}
+            </div>
+            <div className="shrink-0 space-y-1.5">
+              {sendButton}
+              <p className="text-xs text-gray-500 text-center">
+                {canSend ? `Envoyé à ${machine.recipientEmail}` : "Votre rôle ne permet pas d'envoyer l'inventaire."}
+              </p>
+            </div>
+          </aside>
+        </div>
+      ) : (
+        <>
+          <div ref={machineRef}>{machineView}</div>
+          {/* Barre du bas : saisie du casier touché, sinon envoi */}
+          <div
+            className="rounded-xl border border-gray-200 bg-white p-3 shadow-[0_-2px_10px_rgba(15,23,42,0.06)] flex flex-col justify-center"
+            style={{ height: PANEL_HEIGHT }}
+          >
+            {editor ?? (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <p className="text-xs text-gray-500 flex-1 leading-tight">Touchez un casier pour le modifier</p>
+                  {fillAllButton}
+                  <Button variant="outline" size="sm" className="h-8" onClick={() => setDetailsOpen(true)}>
+                    <ListChecks className="w-4 h-4 mr-1.5" aria-hidden />
+                    Détails
+                  </Button>
                 </div>
-                {slots.map((slot) => (
-                  <SlotTile
-                    key={slot.code}
-                    code={slot.code}
-                    product={slot.product}
-                    kind={slot.kind}
-                    capacity={slot.capacity}
-                    units={draft.units[slot.code] ?? 0}
-                    onChange={(value) => setUnits(slot.code, value, slot.capacity)}
-                  />
-                ))}
-                <label className="col-span-3 sm:col-span-1 flex sm:flex-col items-center sm:items-stretch justify-between sm:justify-center gap-2 rounded-lg border border-dashed border-gray-300 bg-white px-3 py-2">
-                  <span className="text-xs font-medium text-gray-600">
-                    <span className="sm:hidden">Étage {shelf} · </span>Réserve
-                  </span>
-                  <Input
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    value={draft.stock[shelf] ?? 0}
-                    onFocus={(event) => event.currentTarget.select()}
-                    onChange={(event) => setStock(shelf, Number(event.target.value))}
-                    className="h-9 w-24 sm:w-full text-center tabular-nums"
-                    aria-label={`Stock en réserve, étage ${shelf}`}
-                  />
-                </label>
+                {sendButton}
               </div>
-            );
-          })}
-        </div>
-      </section>
-
-      <aside className="space-y-4 lg:sticky lg:top-4">
-        <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-3">
-          <h3 className="font-semibold text-gray-900">Récapitulatif</h3>
-          <ul className="space-y-2 text-sm">
-            {summary.map((item) => (
-              <li key={item.product} className="flex items-center justify-between gap-3">
-                <span className="flex items-center gap-2 min-w-0">
-                  <span className={cn("w-2.5 h-2.5 rounded-full shrink-0", KIND_SWATCH[item.kind])} aria-hidden />
-                  <span className="truncate text-gray-700">{item.product}</span>
-                </span>
-                <span className="tabular-nums text-gray-900 font-medium">
-                  {item.units}
-                  <span className="text-gray-500 font-normal"> / {item.capacity}</span>
-                </span>
-              </li>
-            ))}
-            <li className="flex items-center justify-between border-t border-gray-100 pt-2">
-              <span className="text-gray-700">Stock en réserve</span>
-              <span className="tabular-nums font-medium text-gray-900">{reserve}</span>
-            </li>
-          </ul>
-          {notFull.length > 0 ? (
-            <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-              {notFull.length} casier{notFull.length > 1 ? "s" : ""} pas plein{notFull.length > 1 ? "s" : ""}
-              {empty.length > 0 && `, dont ${empty.length} vide${empty.length > 1 ? "s" : ""}`} :{" "}
-              <span className="tabular-nums">{notFull.map((slot) => slot.code).join(", ")}</span>
-            </p>
-          ) : (
-            <p className="text-sm text-green-800 bg-green-50 border border-green-200 rounded-md px-3 py-2">
-              Tous les casiers sont pleins.
-            </p>
-          )}
-        </div>
-
-        <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-2">
-          <Label htmlFor="distributor-note">Remarque (facultatif)</Label>
-          <Textarea
-            id="distributor-note"
-            value={draft.note}
-            onChange={(event) => update({ ...draft, note: event.target.value })}
-            placeholder="Ex. : spirale 101 bloquée, colis incomplet…"
-            rows={3}
-            maxLength={2000}
-          />
-        </div>
-
-        <div className="hidden lg:block">{sendBar}</div>
-        {!canSend && <p className="text-sm text-gray-500">Votre rôle ne permet pas d'envoyer l'inventaire.</p>}
-      </aside>
-
-      {/* Écran étroit : bouton d'envoi toujours sous le pouce (au-dessus de la barre du bas en mode téléphone) */}
-      <div
-        className={cn(
-          "lg:hidden z-30 border-t border-gray-200 bg-white px-4 py-3 shadow-[0_-4px_12px_rgba(15,23,42,0.08)]",
-          isPhoneMode ? "fixed inset-x-0" : "sticky bottom-0 -mx-1 sm:-mx-6",
-        )}
-        style={isPhoneMode ? { bottom: "calc(4rem + env(safe-area-inset-bottom))" } : undefined}
-      >
-        {sendBar}
-      </div>
-      {isPhoneMode && <div className="h-20 lg:hidden" aria-hidden />}
+            )}
+          </div>
+          <Sheet open={detailsOpen} onOpenChange={setDetailsOpen}>
+            <SheetContent
+              side="bottom"
+              className="max-h-[85vh] overflow-y-auto rounded-t-xl p-4 space-y-4"
+              onOpenAutoFocus={(event) => event.preventDefault()}
+            >
+              <SheetHeader className="text-left">
+                <SheetTitle>Récapitulatif</SheetTitle>
+                <SheetDescription>{draftStatus}</SheetDescription>
+              </SheetHeader>
+              {recap}
+              {note}
+              {(fromDraft || !last) && (
+                <Button variant="outline" className="w-full" onClick={restart} disabled={!fromDraft}>
+                  <RotateCcw className="w-4 h-4 mr-2" aria-hidden />
+                  {last ? "Repartir du dernier envoi" : "Tout effacer"}
+                </Button>
+              )}
+              {!canSend && <p className="text-sm text-gray-500">Votre rôle ne permet pas d'envoyer l'inventaire.</p>}
+            </SheetContent>
+          </Sheet>
+        </>
+      )}
 
       <Dialog open={preview !== null} onOpenChange={(open) => !open && setPreview(null)}>
         <DialogContent className="max-w-3xl max-h-[92vh] flex flex-col">
@@ -513,85 +585,6 @@ function InventoryForm({ machine, canSend }: { machine: Machine; canSend: boolea
   );
 }
 
-function SlotTile({
-  code,
-  product,
-  kind,
-  capacity,
-  units,
-  onChange,
-}: {
-  code: string;
-  product: string;
-  kind: Machine["slots"][number]["kind"];
-  capacity: number;
-  units: number;
-  onChange: (value: number) => void;
-}) {
-  const full = units >= capacity;
-  const isEmpty = units === 0;
-  return (
-    <div
-      className={cn(
-        "rounded-lg border bg-white p-2 flex flex-col gap-1.5 min-w-0",
-        isEmpty ? "border-red-300 bg-red-50" : full ? "border-gray-200" : "border-amber-300 bg-amber-50",
-      )}
-    >
-      <div className="flex items-center justify-between gap-1">
-        <span className="font-semibold text-gray-900 tabular-nums">{code}</span>
-        <span className={cn("w-2.5 h-2.5 rounded-full shrink-0", KIND_SWATCH[kind])} title={KIND_LABELS[kind]} aria-hidden />
-      </div>
-      <span className="text-[11px] leading-tight text-gray-600 truncate" title={product}>
-        {product}
-      </span>
-      <div className="relative">
-        <input
-          type="number"
-          inputMode="numeric"
-          min={0}
-          max={capacity}
-          value={units}
-          onFocus={(event) => event.currentTarget.select()}
-          onChange={(event) => onChange(Number(event.target.value))}
-          className="h-10 w-full rounded-md border border-gray-200 bg-white pr-9 pl-2 text-center text-lg font-semibold tabular-nums text-gray-900 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-          aria-label={`Unités dans le casier ${code}, capacité ${capacity}`}
-        />
-        <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-gray-500 tabular-nums" aria-hidden>
-          /{capacity}
-        </span>
-      </div>
-      <div className="grid grid-cols-2 gap-1">
-        <button
-          type="button"
-          onClick={() => onChange(units - 1)}
-          disabled={units <= 0}
-          className="h-9 rounded-md border border-gray-200 bg-white flex items-center justify-center text-gray-700 hover:bg-gray-50 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-          aria-label={`Retirer une unité, casier ${code}`}
-        >
-          <Minus className="w-4 h-4" aria-hidden />
-        </button>
-        <button
-          type="button"
-          onClick={() => onChange(units + 1)}
-          disabled={full}
-          className="h-9 rounded-md border border-gray-200 bg-white flex items-center justify-center text-gray-700 hover:bg-gray-50 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-          aria-label={`Ajouter une unité, casier ${code}`}
-        >
-          <Plus className="w-4 h-4" aria-hidden />
-        </button>
-      </div>
-      <button
-        type="button"
-        onClick={() => onChange(capacity)}
-        disabled={full}
-        className="text-xs text-blue-700 hover:underline underline-offset-2 disabled:text-gray-400 disabled:no-underline text-left tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
-      >
-        {full ? "Plein" : "Mettre plein"}
-      </button>
-    </div>
-  );
-}
-
 // ---------- Historique ----------
 
 function HistoryList({ machine, canSend }: { machine: Machine; canSend: boolean }) {
@@ -640,7 +633,7 @@ function HistoryList({ machine, canSend }: { machine: Machine; canSend: boolean 
                 <p className="font-medium text-gray-900 first-letter:uppercase">{formatDate(item.createdAt)}</p>
                 <p className="text-sm text-gray-600">
                   {item.createdByName ?? "—"} · <span className="tabular-nums">{units} / {capacity}</span> en machine ·
-                  réserve <span className="tabular-nums">{reserve}</span>
+                  stock <span className="tabular-nums">{reserve}</span>
                 </p>
               </div>
               {item.status === "sent" ? (
@@ -677,27 +670,15 @@ function HistoryList({ machine, canSend }: { machine: Machine; canSend: boolean 
                     {item.cc ? `, copie ${item.cc}` : ""}
                   </p>
                 )}
-                <div className="grid grid-cols-3 sm:grid-cols-7 gap-2">
-                  {shelvesOf(item.lines).map((shelf) => (
-                    <div key={shelf} className="rounded-md border border-gray-200 p-2">
-                      <p className="text-xs text-gray-500 mb-1">Étage {shelf}</p>
-                      {item.lines
-                        .filter((line) => line.shelf === shelf)
-                        .map((line) => (
-                          <p key={line.code} className="flex justify-between tabular-nums">
-                            <span className="text-gray-600">{line.code}</span>
-                            <span className={cn("font-medium", line.units === 0 ? "text-red-700" : "text-gray-900")}>
-                              {line.units}
-                            </span>
-                          </p>
-                        ))}
-                      <p className="flex justify-between tabular-nums border-t border-gray-100 mt-1 pt-1 text-gray-600">
-                        <span>Rés.</span>
-                        <span>{item.shelfStock.find((entry) => entry.shelf === shelf)?.stock ?? 0}</span>
-                      </p>
-                    </div>
-                  ))}
-                </div>
+                <MachineSvg
+                  name={item.createdAt ? format(new Date(item.createdAt), "d MMM yyyy", { locale: fr }) : undefined}
+                  slots={item.lines}
+                  units={Object.fromEntries(item.lines.map((line) => [line.code, line.units]))}
+                  stock={Object.fromEntries(item.shelfStock.map((entry) => [entry.shelf, entry.stock]))}
+                  readOnly
+                  className="max-w-[22rem]"
+                  style={{ height: 380 }}
+                />
                 {item.note && <p className="text-gray-700 whitespace-pre-line">Remarque : {item.note}</p>}
               </div>
             )}

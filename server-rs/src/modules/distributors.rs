@@ -366,10 +366,10 @@ pub fn parse_inventory(slots: &[Slot], body: &Value) -> Result<InventoryInput, S
         let value = match entry.get("stock") {
             None | Some(Value::Null) => 0,
             Some(Value::String(text)) if text.trim().is_empty() => 0,
-            value => int_of(value).ok_or_else(|| format!("Étage {shelf} : réserve invalide"))?,
+            value => int_of(value).ok_or_else(|| format!("Étage {shelf} : stock invalide"))?,
         };
         if !(0..=9999).contains(&value) {
-            return Err(format!("Étage {shelf} : réserve invalide ({value})"));
+            return Err(format!("Étage {shelf} : stock invalide ({value})"));
         }
         stock.insert(shelf, value);
     }
