@@ -374,6 +374,16 @@ pub struct Composed {
     pub html: String,
     pub text: String,
     pub images: Vec<InlineImage>,
+    /// Pièces jointes (PDF d'une facture...)
+    pub attachments: Vec<Attachment>,
+}
+
+/// Pièce jointe d'un mail
+#[derive(Debug, Clone)]
+pub struct Attachment {
+    pub filename: String,
+    pub content_type: String,
+    pub content: Vec<u8>,
 }
 
 /// Ce qui sert à composer le mail
@@ -417,6 +427,7 @@ pub fn compose(input: &ComposeInput) -> Composed {
         html,
         text,
         images,
+        attachments: Vec::new(),
     }
 }
 

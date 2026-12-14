@@ -119,6 +119,59 @@ const SCHEMA_STATEMENTS: &[(&str, &str)] = &[
         "CREATE INDEX IF NOT EXISTS idx_invoice_validations_group ON invoice_validations(group_id)",
     ),
     (
+        "lecture des factures : réglages",
+        "CREATE TABLE IF NOT EXISTS invoice_reading_settings (
+           id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+           api_key VARCHAR(1024),
+           model VARCHAR(255),
+           ocr_engine VARCHAR(50),
+           mail_subject TEXT,
+           mail_body TEXT,
+           updated_by VARCHAR,
+           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+         )",
+    ),
+    (
+        "lecture des factures : magasins",
+        "CREATE TABLE IF NOT EXISTS invoice_reading_stores (
+           group_id INTEGER PRIMARY KEY REFERENCES groups(id) ON DELETE CASCADE,
+           enabled BOOLEAN NOT NULL DEFAULT false,
+           accounting_email VARCHAR(255),
+           mattermost_webhook_url TEXT,
+           check_duplicates BOOLEAN NOT NULL DEFAULT true,
+           updated_by VARCHAR,
+           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+         )",
+    ),
+    (
+        "lecture des factures : journal",
+        "CREATE TABLE IF NOT EXISTS invoice_reading_logs (
+           id SERIAL PRIMARY KEY,
+           group_id INTEGER NOT NULL,
+           delivery_id INTEGER,
+           supplier_name VARCHAR(255),
+           document_type VARCHAR(50),
+           file_name VARCHAR(255),
+           status VARCHAR(20) NOT NULL,
+           fields JSONB,
+           nocodb_row_id VARCHAR(100),
+           mail_to VARCHAR(255),
+           mail_status VARCHAR(20),
+           mail_message_id VARCHAR(255),
+           mail_error TEXT,
+           mattermost_status VARCHAR(20),
+           error_message TEXT,
+           model VARCHAR(255),
+           created_by VARCHAR,
+           created_by_name VARCHAR(255),
+           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+         )",
+    ),
+    (
+        "index du journal de lecture des factures",
+        "CREATE INDEX IF NOT EXISTS idx_invoice_reading_logs_group ON invoice_reading_logs(group_id, created_at DESC)",
+    ),
+    (
         "clés de l'API externe",
         "CREATE TABLE IF NOT EXISTS external_api_keys (
            id SERIAL PRIMARY KEY,

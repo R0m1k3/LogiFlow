@@ -333,6 +333,20 @@ pub async fn send_composed_with_cc(
         }
         MultiPart::alternative().singlepart(text_part).multipart(related)
     };
+    let body = if mail.attachments.is_empty() {
+        alternative
+    } else {
+        let mut mixed = MultiPart::mixed().multipart(alternative);
+        for attachment in &mail.attachments {
+            let content_type = ContentType::parse(&attachment.content_type)
+                .unwrap_or_else(|_| ContentType::parse("application/octet-stream").expect("type par défaut"));
+            mixed = mixed.singlepart(
+                lettre::message::Attachment::new(attachment.filename.clone())
+                    .body(attachment.content.clone(), content_type),
+            );
+        }
+        mixed
+    };
     let id = message_id(&sender_email);
     let mut builder = Message::builder().from(from).mailbox(header::To::from(to));
     if let Some(cc) = cc {
@@ -342,7 +356,7 @@ pub async fn send_composed_with_cc(
         .reply_to(reply_to)
         .subject(mail.subject.clone())
         .message_id(Some(id.clone()))
-        .multipart(alternative)
+        .multipart(body)
         .map_err(|error| error.to_string())?;
     transport
         .send(message)

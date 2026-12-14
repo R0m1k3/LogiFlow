@@ -36,7 +36,7 @@ fn error_body(status: StatusCode, error: &str) -> AppError {
 // ---------- Analyse multipart (parseMultipart de Node) ----------
 
 #[derive(Debug, Clone, PartialEq)]
-enum Part {
+pub(super) enum Part {
     Text(String),
     File {
         filename: String,
@@ -88,7 +88,7 @@ fn capture(text: &str, prefix: &str, stop: &[char], suffix: Option<char>) -> Opt
 }
 
 /// /boundary="?([^";]+)"?/i sur l'en-tête Content-Type
-fn boundary(content_type: &str) -> Option<String> {
+pub(super) fn boundary(content_type: &str) -> Option<String> {
     let lower = content_type.to_ascii_lowercase();
     let mut from = 0;
     while let Some(found) = lower[from..].find("boundary=") {
@@ -119,7 +119,7 @@ fn find(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
 
 /// Sections entre les délimiteurs, en-têtes jusqu'à la première ligne vide,
 /// contenu sans ses deux derniers octets ; un nom répété garde la dernière partie
-fn parse_multipart(buffer: &[u8], boundary: &str) -> HashMap<String, Part> {
+pub(super) fn parse_multipart(buffer: &[u8], boundary: &str) -> HashMap<String, Part> {
     let delimiter = format!("--{boundary}").into_bytes();
     let mut sections = Vec::new();
     let mut start = 0;
@@ -351,6 +351,7 @@ pub async fn send_invoice(
             let [(_, supplier), (_, bl_number), (_, document_type)] = &fields;
             let user_name = super::display_name(&user);
             let entry = WebhookValidation {
+                source: validation::SOURCE_WEBHOOK,
                 delivery_id: delivery.id,
                 group_id: delivery.group_id,
                 document_type,

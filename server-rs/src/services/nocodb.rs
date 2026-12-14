@@ -152,6 +152,52 @@ pub async fn search(config: &NocodbConfigRow, table_id: &str, column: &str, valu
     }
 }
 
+/// Ajoute une ligne à une table : POST {baseUrl}/api/v1/db/data/v1/{projectId}/{tableId}.
+/// Rend la ligne créée telle que NocoDB la renvoie.
+pub async fn create_row(config: &NocodbConfigRow, table_id: &str, fields: &Map<String, Value>) -> Result<Value, String> {
+    if table_id.is_empty() {
+        return Err("Table NocoDB du magasin non renseignée".to_string());
+    }
+    let url = format!(
+        "{}/api/v1/db/data/v1/{}/{}",
+        config.base_url.trim_end_matches('/'),
+        config.project_id,
+        table_id
+    );
+    let parsed = reqwest::Url::parse(&url).map_err(|_| format!("Adresse NocoDB invalide : {url}"))?;
+    let response = CLIENT
+        .post(parsed)
+        .header("xc-token", &config.api_token)
+        .timeout(TIMEOUT)
+        .json(fields)
+        .send()
+        .await
+        .map_err(|error| {
+            if error.is_timeout() {
+                "Timeout - API NocoDB non accessible".to_string()
+            } else {
+                tracing::warn!(%error, "écriture NocoDB");
+                "NocoDB injoignable".to_string()
+            }
+        })?;
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    if !status.is_success() {
+        let detail = serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|value| {
+                value
+                    .get("msg")
+                    .or_else(|| value.get("message"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| text.chars().take(200).collect());
+        return Err(format!("NocoDB a refusé la ligne ({}) : {detail}", status.as_u16()));
+    }
+    Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+}
+
 // ---------- Ancien client (server/nocodbService.ts) ----------
 
 /// InvoiceVerificationResult de nocodbService : { exists, error? }

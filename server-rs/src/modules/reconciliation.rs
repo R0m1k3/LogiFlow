@@ -37,6 +37,7 @@ use crate::services::mail::{self, MailDelivery, MailLog};
 use crate::services::nocodb::{self, truthy};
 use crate::zod::{Field, Object};
 
+mod read_invoice;
 mod send_invoice;
 mod validation;
 
@@ -64,6 +65,9 @@ pub fn routes() -> Router<AppState> {
         .route("/api/cache/diagnosis", get(cache_diagnosis))
         .route("/api/cache/update-reconciled", post(cache_update_reconciled))
         .route("/api/cache/mark-reconciled", post(cache_mark_reconciled))
+        .route("/api/reconciliation/read-invoice", post(read_invoice::read_invoice))
+        .route("/api/reconciliation/submit-invoice", post(read_invoice::submit_invoice))
+        .route("/api/invoice-reading/test", post(read_invoice::test_reading))
         .route(
             "/api/reconciliation/send-invoice",
             post(send_invoice::send_invoice),
