@@ -11,6 +11,7 @@ import {
   Code,
   Plug,
   Mail,
+  ScanText,
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -25,6 +26,7 @@ import WebhookBAPConfig from "./WebhookBAPConfig";
 import SQLExecutor from "./SQLExecutor";
 import ExternalApiSettings from "./ExternalApiSettings";
 import SupplierMailSettings from "./SupplierMailSettings";
+import InvoiceReadingSettings from "./InvoiceReadingSettings";
 
 export default function Utilities() {
   const { user } = useAuthUnified();
@@ -36,7 +38,7 @@ export default function Utilities() {
     if (path === '/database-debug') return 'debug';
     if (path === '/weather-settings') return 'weather';
     const tab = new URLSearchParams(window.location.search).get('tab');
-    if (tab === 'api' || tab === 'mails') return tab;
+    if (tab === 'api' || tab === 'mails' || tab === 'factures') return tab;
     return 'backups';
   });
 
@@ -128,6 +130,12 @@ export default function Utilities() {
                 Mails fournisseurs
               </TabsTrigger>
             )}
+            {canManageExternalApi && (
+              <TabsTrigger value="factures" className="flex items-center gap-2">
+                <ScanText className="w-4 h-4" />
+                Lecture des factures
+              </TabsTrigger>
+            )}
             {canExecuteSQL && (
               <TabsTrigger value="sql" className="flex items-center gap-2">
                 <Code className="w-4 h-4" />
@@ -189,6 +197,14 @@ export default function Utilities() {
             <TabsContent value="mails" className="flex-1 overflow-hidden">
               <div className="h-full bg-gray-50 -m-6 p-6">
                 <SupplierMailSettings />
+              </div>
+            </TabsContent>
+          )}
+
+          {canManageExternalApi && (
+            <TabsContent value="factures" className="flex-1 overflow-hidden">
+              <div className="h-full bg-gray-50 -m-6 p-6">
+                <InvoiceReadingSettings />
               </div>
             </TabsContent>
           )}

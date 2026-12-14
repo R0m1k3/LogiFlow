@@ -25,6 +25,8 @@ use crate::services::invoice_verification::{JsField, Verification};
 
 pub const SOURCE_WEBHOOK: &str = "webhook";
 pub const SOURCE_NOCODB: &str = "nocodb";
+/// Facture lue et enregistrée par LogiFlow (sans N8N)
+pub const SOURCE_READING: &str = "lecture";
 pub const MATCH_STORED: &str = "stored_validation";
 
 #[derive(Debug, Clone, FromRow, Serialize)]
@@ -63,6 +65,8 @@ pub async fn find(db: &sqlx::PgPool, delivery_id: i32) -> Result<Option<InvoiceV
 
 /// Ce qu'une validation par webhook enregistre
 pub struct WebhookValidation<'a> {
+    /// SOURCE_WEBHOOK ou SOURCE_READING
+    pub source: &'a str,
     pub delivery_id: i32,
     pub group_id: i32,
     pub document_type: &'a str,
@@ -77,7 +81,7 @@ pub async fn save_webhook(db: &sqlx::PgPool, entry: &WebhookValidation<'_>) -> R
     sqlx::query_as(&format!(
         "INSERT INTO invoice_validations
            (delivery_id, group_id, source, document_type, file_name, data, validated_by, validated_by_name, validated_at)
-         VALUES ($1, $2, '{SOURCE_WEBHOOK}', $3, $4, $5, $6, $7, CURRENT_TIMESTAMP)
+         VALUES ($1, $2, $8, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP)
          ON CONFLICT (delivery_id) DO UPDATE SET
            group_id = EXCLUDED.group_id, source = EXCLUDED.source, document_type = EXCLUDED.document_type,
            file_name = EXCLUDED.file_name, data = EXCLUDED.data, validated_by = EXCLUDED.validated_by,
@@ -91,6 +95,7 @@ pub async fn save_webhook(db: &sqlx::PgPool, entry: &WebhookValidation<'_>) -> R
     .bind(&entry.data)
     .bind(entry.user_id)
     .bind(entry.user_name)
+    .bind(entry.source)
     .fetch_one(db)
     .await
 }

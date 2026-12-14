@@ -28,6 +28,7 @@ import { Textarea } from "@/components/ui/textarea";
 import ReconciliationComments from "@/components/ReconciliationComments";
 import ReconciliationModal from "@/components/modals/ReconciliationModal";
 import BapUploadModal from "@/components/modals/BapUploadModal";
+import InvoiceReviewModal, { describeSubmit, type InvoiceReading, type InvoiceSubmitResult } from "@/components/modals/InvoiceReviewModal";
 
 // Tableau vide stable tant que la liste n'est pas chargée (évite de relancer
 // effets et calculs mémoïsés à chaque rendu)
@@ -55,7 +56,7 @@ function filterDeliveriesBySearch(deliveries: any[], searchTerm: string) {
 // Progression affichée dans le modal d'attente (60 s max). Le compteur vit dans
 // ce composant pour ne pas re-rendre toute la page chaque seconde ; il repart de
 // zéro à chaque ouverture du modal et s'arrête à sa fermeture.
-function WaitingProgress() {
+function WaitingProgress({ reading = false }: { reading?: boolean }) {
   const [processingSeconds, setProcessingSeconds] = useState(0);
 
   useEffect(() => {
@@ -82,10 +83,10 @@ function WaitingProgress() {
 
       <div className="space-y-2">
         <h3 className="font-medium text-gray-900">
-          Traitement de votre facture en cours...
+          {reading ? "Lecture de votre facture en cours..." : "Traitement de votre facture en cours..."}
         </h3>
         <p className="text-sm text-gray-600">
-          Le workflow peut prendre jusqu'à 1 minute.
+          {reading ? "La lecture prend en général 10 à 30 secondes." : "Le workflow peut prendre jusqu'à 1 minute."}
           <br />
           Veuillez patienter.
         </p>
@@ -147,6 +148,14 @@ export default function BLReconciliation() {
   
   // État pour le modal d'attente du webhook (compteur dans WaitingProgress)
   const [showWaitingModal, setShowWaitingModal] = useState(false);
+  // Lecture de la facture par LogiFlow (magasins activés) : valeurs à vérifier
+  const [invoiceReading, setInvoiceReading] = useState<InvoiceReading | null>(null);
+  const { data: readingStoreIds = [] } = useQuery<number[]>({
+    queryKey: ['/api/invoice-reading/enabled-stores'],
+    staleTime: 5 * 60 * 1000,
+  });
+  const usesReading = (delivery: any) =>
+    !!delivery && readingStoreIds.includes(Number(delivery.groupId ?? delivery.group?.id));
   
   // État pour le système de vérification de facture
   const [verificationResults, setVerificationResults] = useState<Record<number, any>>({});
@@ -225,6 +234,10 @@ export default function BLReconciliation() {
   const describeValidation = (validation: any): string => {
     const when = safeFormat(validation.validatedAt, 'dd/MM/yyyy à HH:mm');
     const who = validation.validatedByName || validation.validatedBy || '';
+    if (validation.source === 'lecture') {
+      const ref = validation.data?.invoiceReference ? ` ${validation.data.invoiceReference}` : '';
+      return `Facture${ref} lue et enregistrée par LogiFlow le ${when}${who ? ` par ${who}` : ''}`;
+    }
     if (validation.source === 'webhook') {
       const file = validation.fileName ? ` (${validation.fileName})` : '';
       return `Facture validée par envoi au webhook le ${when}${who ? ` par ${who}` : ''}${file}`;
@@ -645,6 +658,71 @@ export default function BLReconciliation() {
     }
   };
 
+  // Lecture par LogiFlow : le PDF est lu, puis la fenêtre de vérification s'ouvre
+  const readInvoice = async () => {
+    const delivery = selectedDeliveryForInvoice;
+    setShowInvoiceModal(false);
+    setShowWaitingModal(true);
+    setIsUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', selectedFile as File);
+      formData.append('deliveryId', String(delivery.id));
+      const response = await fetch('/api/reconciliation/read-invoice', {
+        method: 'POST',
+        body: formData,
+        credentials: 'include',
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || `Erreur ${response.status}`);
+      setShowWaitingModal(false);
+      setInvoiceReading(body as InvoiceReading);
+    } catch (error: any) {
+      setShowWaitingModal(false);
+      toast({
+        title: "Lecture impossible",
+        description: error?.message || "La facture n'a pas pu être lue",
+        variant: "destructive",
+      });
+      setShowInvoiceModal(true);
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const closeInvoiceReading = () => {
+    setInvoiceReading(null);
+    setSelectedDeliveryForInvoice(null);
+    setSelectedFile(null);
+  };
+
+  const handleInvoiceSubmitted = async (result: InvoiceSubmitResult) => {
+    const delivery = selectedDeliveryForInvoice;
+    const summary = describeSubmit(result);
+    if (result.validation && delivery) {
+      setVerificationResults(prev => ({
+        ...prev,
+        [delivery.id]: { exists: true, matchType: 'stored_validation', permanent: true, validation: result.validation },
+      }));
+    }
+    queryClient.invalidateQueries({ queryKey: ['/api/invoice-validations'] });
+    toast({
+      title: summary.ok ? "Facture enregistrée" : "Facture enregistrée, avec un souci",
+      description: summary.text,
+      variant: summary.ok ? undefined : "destructive",
+    });
+    closeInvoiceReading();
+    await invalidateDeliveries();
+    if (delivery) setTimeout(() => handleVerifyInvoice(delivery, true), 1000);
+  };
+
+  const handleInvoiceDuplicate = (message: string) => {
+    const delivery = selectedDeliveryForInvoice;
+    toast({ title: "Facture déjà enregistrée", description: message, variant: "destructive" });
+    closeInvoiceReading();
+    if (delivery) handleVerifyInvoice(delivery, true);
+  };
+
   const handleSendInvoice = async () => {
     if (!selectedDeliveryForInvoice || !selectedFile) {
       toast({
@@ -652,6 +730,11 @@ export default function BLReconciliation() {
         description: "Veuillez sélectionner un fichier PDF",
         variant: "destructive",
       });
+      return;
+    }
+
+    if (usesReading(selectedDeliveryForInvoice)) {
+      await readInvoice();
       return;
     }
 
@@ -761,7 +844,7 @@ export default function BLReconciliation() {
     const hasNoInvoiceReference = !delivery.invoiceReference;
     
     // Et il faut qu'il y ait un magasin assigné avec un webhook
-    const hasValidGroup = delivery.group && delivery.group.webhookUrl;
+    const hasValidGroup = delivery.group && (delivery.group.webhookUrl || usesReading(delivery));
 
     return (isNotValidated || hasNoInvoiceReference) && hasValidGroup;
   };
@@ -1261,7 +1344,7 @@ export default function BLReconciliation() {
                                             <span className="flex items-center gap-1">
                                               <span title={storedValidation ? describeValidation(storedValidation) : 'Facture trouvée dans NocoDB'}>
                                                 <CheckCircle
-                                                  className={`h-4 w-4 cursor-help ${storedValidation?.source === 'webhook' ? 'text-emerald-600 fill-emerald-50' : 'text-green-500'}`}
+                                                  className={`h-4 w-4 cursor-help ${(storedValidation?.source === 'webhook' || storedValidation?.source === 'lecture') ? 'text-emerald-600 fill-emerald-50' : 'text-green-500'}`}
                                                 />
                                               </span>
                                               {user?.role === 'admin' && storedValidation && (
@@ -1808,7 +1891,11 @@ export default function BLReconciliation() {
               )}
             </div>
 
-            {selectedDeliveryForInvoice?.group?.webhookUrl && (
+            {usesReading(selectedDeliveryForInvoice) ? (
+              <div className="text-xs text-gray-500">
+                La facture sera lue par LogiFlow : vous vérifierez les montants avant l'enregistrement.
+              </div>
+            ) : selectedDeliveryForInvoice?.group?.webhookUrl && (
               <div className="text-xs text-gray-500">
                 Envoi via: {selectedDeliveryForInvoice.group.webhookUrl}
               </div>
@@ -1823,11 +1910,22 @@ export default function BLReconciliation() {
               onClick={handleSendInvoice}
               disabled={!selectedFile || isUploading}
             >
-              {isUploading ? "Envoi..." : "Envoyer"}
+              {isUploading ? "Envoi..." : usesReading(selectedDeliveryForInvoice) ? "Lire la facture" : "Envoyer"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <InvoiceReviewModal
+        open={!!invoiceReading}
+        reading={invoiceReading}
+        deliveryId={selectedDeliveryForInvoice?.id ?? null}
+        file={selectedFile}
+        storeName={selectedDeliveryForInvoice?.group?.name}
+        onCancel={closeInvoiceReading}
+        onSubmitted={handleInvoiceSubmitted}
+        onDuplicate={handleInvoiceDuplicate}
+      />
 
       {/* Modal d'attente pour le traitement du webhook */}
       <Dialog open={showWaitingModal} onOpenChange={() => {}}>
@@ -1839,7 +1937,7 @@ export default function BLReconciliation() {
             </DialogTitle>
           </DialogHeader>
           <div className="grid gap-6 py-6">
-            <WaitingProgress />
+            <WaitingProgress reading={usesReading(selectedDeliveryForInvoice)} />
             
             {selectedDeliveryForInvoice && (
               <div className="bg-blue-50 p-3 rounded-md">

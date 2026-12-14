@@ -617,6 +617,7 @@ fn compose(
         html: format!("{}<div>{signature_html}</div>\n</div>", content.html),
         text,
         images,
+        attachments: Vec::new(),
     }
 }
 
